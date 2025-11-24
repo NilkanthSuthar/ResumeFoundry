@@ -1,0 +1,42 @@
+{
+  "name": "resumefoundry",
+  "version": "1.0.0",
+  "private": true,
+  "author": "Nilkanth Suthar <nilkanthsuthar@protonmail.com>",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/NilkanthSuthar/ResumeFoundry.git"
+  },
+  "scripts": {
+    "dev": "concurrently \"npm run mcp-bridge\" \"next dev --turbopack\" --names \"MCP,Next\" --prefix-colors \"blue,green\" --kill-others-on-fail",
+    "dev:next-only": "next dev --turbopack",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint",
+    "mcp-bridge": "node mcp-bridge.js"
+  },
+  "dependencies": {
+    "@google/generative-ai": "^0.21.0",
+    "@tailwindcss/postcss": "^4.1.17",
+    "cors": "^2.8.5",
+    "express": "^5.1.0",
+    "lucide-react": "^0.554.0",
+    "mammoth": "^1.8.0",
+    "next": "16.0.3",
+    "puppeteer": "^23.11.1",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-hook-form": "^7.54.2",
+    "simple-git": "^3.27.0",
+    "uuid": "^11.0.3"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "concurrently": "^9.2.1",
+    "eslint": "^9",
+    "eslint-config-next": "16.0.3",
+    "typescript": "^5"
+  }
+}
