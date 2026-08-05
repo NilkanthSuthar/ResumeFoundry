@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "resumefoundry",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev"],
+      "port": 3000
+    },
+    {
+      "name": "resumefoundry-with-mcp",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev:mcp"],
+      "port": 3000
+    }
+  ]
+}

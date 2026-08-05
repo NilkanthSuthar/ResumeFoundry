@@ -29,10 +29,29 @@ export default function ResumeForm({ defaultValues, onChange, resetToken = 0 }: 
   // Skip the reset that would otherwise fire on mount, since the form was just
   // constructed from these exact values.
   const lastResetToken = useRef(resetToken);
+
+  /**
+   * Set while a programmatic reset is in flight.
+   *
+   * `reset()` makes react-hook-form replay its new values through the same
+   * subscription that reports user edits, and useFieldArray's own compaction
+   * means the replayed shape does not always match what was passed in. Those
+   * echoes are not edits: reporting them turned a single undo into a dozen new
+   * timeline entries.
+   */
+  const isResetting = useRef(false);
+
   useEffect(() => {
     if (resetToken === lastResetToken.current) return;
     lastResetToken.current = resetToken;
+
+    isResetting.current = true;
     reset(defaultValues);
+    // Cleared after the reset's synchronous and microtask-queued events settle.
+    const timer = setTimeout(() => {
+      isResetting.current = false;
+    }, 0);
+    return () => clearTimeout(timer);
   }, [resetToken, defaultValues, reset]);
 
   useEffect(() => {
@@ -40,7 +59,15 @@ export default function ResumeForm({ defaultValues, onChange, resetToken = 0 }: 
     // through this subscription. The lint rule cannot see that, and there is no
     // React-native equivalent short of making every field controlled.
     // eslint-disable-next-line react-hooks/incompatible-library
-    const subscription = watch((value) => onChange(value as ResumeData));
+    const subscription = watch((value, { type }) => {
+      // Only user edits propagate. watch also fires as each field registers on
+      // mount — around sixty times for a populated resume — and again for the
+      // programmatic reset() below. Forwarding those pushed a stack of
+      // meaningless undo entries before any typing, and made every undo
+      // immediately record itself as a new change.
+      if (type !== 'change' || isResetting.current) return;
+      onChange(value as ResumeData);
+    });
     return () => subscription.unsubscribe();
   }, [watch, onChange]);
 

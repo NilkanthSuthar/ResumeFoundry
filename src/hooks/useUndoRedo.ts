@@ -1,117 +1,89 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback } from 'react';
 
-interface UseUndoRedoOptions<T> {
+interface UseUndoRedoOptions {
   maxHistory?: number;
-  onStateChange?: (state: T) => void;
 }
 
-export function useUndoRedo<T>(
-  initialState: T,
-  options: UseUndoRedoOptions<T> = {}
-) {
-  const { maxHistory = 50, onStateChange } = options;
+interface Timeline<T> {
+  entries: T[];
+  index: number;
+}
 
-  const [state, setState] = useState<T>(initialState);
-  const [history, setHistory] = useState<T[]>([initialState]);
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const isUndoRedoAction = useRef(false);
+/**
+ * Undo/redo over a single value.
+ *
+ * The timeline is one piece of state, not two. Holding `history` and
+ * `currentIndex` separately meant a burst of updates within one render batch
+ * read a stale `currentIndex` from the enclosing closure: each update truncated
+ * history back to the same point while independently bumping the index. Sixty
+ * updates in a batch — which is what react-hook-form produces as its fields
+ * register — left the index far past the end of a two-entry history, so the
+ * next undo read `entries[index - 1]`, got `undefined`, and set that as the
+ * current value. The editor blanked and never recovered.
+ *
+ * Keeping both fields in one object makes every transition atomic, and clamping
+ * on read means an out-of-range index can never surface as `undefined`.
+ *
+ * There is deliberately no change callback: notifying from inside a state
+ * updater fires again whenever React re-invokes it. Consumers watch `state`.
+ */
+export function useUndoRedo<T>(initialState: T, options: UseUndoRedoOptions = {}) {
+  const { maxHistory = 50 } = options;
 
-  const canUndo = currentIndex > 0;
-  const canRedo = currentIndex < history.length - 1;
+  const [timeline, setTimeline] = useState<Timeline<T>>({
+    entries: [initialState],
+    index: 0,
+  });
 
-  // Update state and add to history
-  const updateState = useCallback((newState: T | ((prev: T) => T)) => {
-    if (isUndoRedoAction.current) {
-      isUndoRedoAction.current = false;
-      return;
-    }
+  const clampedIndex = Math.min(Math.max(timeline.index, 0), timeline.entries.length - 1);
+  const state = timeline.entries[clampedIndex];
 
-    setState((prev) => {
-      const nextState = typeof newState === 'function' 
-        ? (newState as (prev: T) => T)(prev)
-        : newState;
+  const canUndo = clampedIndex > 0;
+  const canRedo = clampedIndex < timeline.entries.length - 1;
 
-      setHistory((prevHistory) => {
-        // Remove any future history if we're not at the end
-        const newHistory = prevHistory.slice(0, currentIndex + 1);
-        
-        // Add new state
-        newHistory.push(nextState);
-        
-        // Limit history size
-        if (newHistory.length > maxHistory) {
-          newHistory.shift();
-          setCurrentIndex((prev) => prev); // Don't increment if we're at max
-        } else {
-          setCurrentIndex((prev) => prev + 1);
-        }
-        
-        return newHistory;
+  const setState = useCallback(
+    (next: T | ((prev: T) => T)) => {
+      setTimeline((current) => {
+        const index = Math.min(Math.max(current.index, 0), current.entries.length - 1);
+        const previous = current.entries[index];
+        const value =
+          typeof next === 'function' ? (next as (prev: T) => T)(previous) : next;
+
+        // Anything after the current point is replaced by this new branch.
+        const entries = [...current.entries.slice(0, index + 1), value];
+        if (entries.length > maxHistory) entries.shift();
+
+        return { entries, index: entries.length - 1 };
       });
+    },
+    [maxHistory]
+  );
 
-      if (onStateChange) {
-        onStateChange(nextState);
-      }
-
-      return nextState;
+  const step = useCallback((delta: number) => {
+    setTimeline((current) => {
+      const index = Math.min(Math.max(current.index, 0), current.entries.length - 1);
+      const target = index + delta;
+      if (target < 0 || target >= current.entries.length) return current;
+      return { entries: current.entries, index: target };
     });
-  }, [currentIndex, maxHistory, onStateChange]);
-
-  // Undo
-  const undo = useCallback(() => {
-    if (!canUndo) return;
-
-    isUndoRedoAction.current = true;
-    const newIndex = currentIndex - 1;
-    const previousState = history[newIndex];
-    
-    setCurrentIndex(newIndex);
-    setState(previousState);
-    
-    if (onStateChange) {
-      onStateChange(previousState);
-    }
-  }, [canUndo, currentIndex, history, onStateChange]);
-
-  // Redo
-  const redo = useCallback(() => {
-    if (!canRedo) return;
-
-    isUndoRedoAction.current = true;
-    const newIndex = currentIndex + 1;
-    const nextState = history[newIndex];
-    
-    setCurrentIndex(newIndex);
-    setState(nextState);
-    
-    if (onStateChange) {
-      onStateChange(nextState);
-    }
-  }, [canRedo, currentIndex, history, onStateChange]);
-
-  // Reset history
-  const reset = useCallback((newState: T) => {
-    setState(newState);
-    setHistory([newState]);
-    setCurrentIndex(0);
   }, []);
 
-  // Clear future history (useful when making changes after undo)
-  const clearFuture = useCallback(() => {
-    setHistory((prev) => prev.slice(0, currentIndex + 1));
-  }, [currentIndex]);
+  const undo = useCallback(() => step(-1), [step]);
+  const redo = useCallback(() => step(1), [step]);
+
+  const reset = useCallback((newState: T) => {
+    setTimeline({ entries: [newState], index: 0 });
+  }, []);
 
   return {
     state,
-    setState: updateState,
+    setState,
     undo,
     redo,
     canUndo,
     canRedo,
     reset,
-    clearFuture,
-    historyLength: history.length,
-    currentIndex,
+    historyLength: timeline.entries.length,
+    currentIndex: clampedIndex,
   };
 }
-
