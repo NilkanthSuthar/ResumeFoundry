@@ -1,51 +1,40 @@
 import { NextResponse } from 'next/server';
-import simpleGit from 'simple-git';
-import fs from 'fs/promises';
-import path from 'path';
+import { resolve } from '@/lib/resumeStore';
+import { restore } from '@/lib/gitWorkspace';
+import { badRequest, errorResponse, readJson } from '@/lib/apiError';
 
-const WORKSPACE_PATH = process.env.WORKSPACE_PATH || './workspace/resumes';
+type Context = { params: Promise<{ id: string }> };
 
-export async function POST(
-  request: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export async function POST(request: Request, { params }: Context) {
   try {
     const { id } = await params;
-    const { commit } = await request.json();
+    const body = await readJson<{ commit?: string }>(request);
+    const commit = body?.commit?.trim();
 
     if (!commit) {
-      return NextResponse.json({ error: 'Commit hash required' }, { status: 400 });
+      return badRequest('Commit hash is required');
     }
 
-    const resumesPath = path.join(WORKSPACE_PATH, 'resumes');
-    const metadataPath = path.join(resumesPath, '.metadata.json');
+    const { meta, relPath, pdfRelPath } = await resolve(id);
 
-    // Read metadata to find the resume
-    const metadataContent = await fs.readFile(metadataPath, 'utf-8');
-    const metadata = JSON.parse(metadataContent);
-    
-    const resumeInfo = metadata.resumes.find((r: any) => r.id === id);
-    
-    if (!resumeInfo) {
-      return NextResponse.json({ error: 'Resume not found' }, { status: 404 });
-    }
+    // restore() commits the revert rather than leaving it staged, so the
+    // working tree stays clean and the next save does not sweep the revert
+    // into an unrelated commit.
+    const result = await restore(
+      commit,
+      [relPath, pdfRelPath],
+      `Restore ${meta.name} to ${commit.slice(0, 7)}`
+    );
 
-    // Restore from commit
-    const git = simpleGit(WORKSPACE_PATH);
-    await git.checkout([commit, '--', `resumes/${resumeInfo.fileName}`]);
-
-    // Also try to restore PDF if it exists
-    try {
-      const pdfFileName = resumeInfo.fileName.replace('.json', '.pdf');
-      await git.checkout([commit, '--', `pdfs/${pdfFileName}`]);
-    } catch {
-      // PDF doesn't exist in that commit, that's okay
-    }
-
-    return NextResponse.json({ success: true, message: 'Resume restored successfully' });
-  } catch (error: any) {
-    console.error('Error restoring resume:', error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({
+      success: true,
+      committed: result.committed,
+      pushed: result.pushed,
+      message: result.committed
+        ? 'Restored and committed'
+        : 'That version matches the current content — nothing to restore',
+    });
+  } catch (error) {
+    return errorResponse(error, 'Failed to restore that version');
   }
 }
-

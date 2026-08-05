@@ -1,37 +1,25 @@
 import { NextResponse } from 'next/server';
-import simpleGit from 'simple-git';
-import path from 'path';
-import fs from 'fs/promises';
+import { parseResume, resolve } from '@/lib/resumeStore';
+import { showText } from '@/lib/gitWorkspace';
+import { badRequest, errorResponse } from '@/lib/apiError';
 
-const WORKSPACE_PATH = process.env.WORKSPACE_PATH || './workspace/resumes';
+type Context = { params: Promise<{ id: string }> };
 
-export async function GET(
-  request: Request,
-  context: { params: Promise<{ id: string }> }
-) {
+export async function GET(request: Request, { params }: Context) {
   try {
-    const { id } = await context.params;
-    const { searchParams } = new URL(request.url);
-    const commit = searchParams.get('commit');
+    const { id } = await params;
+    const commit = new URL(request.url).searchParams.get('commit');
 
     if (!commit) {
-      return NextResponse.json({ error: 'Commit hash required' }, { status: 400 });
+      return badRequest('Commit hash is required');
     }
 
-    const git = simpleGit(WORKSPACE_PATH);
-    const resumePath = `resumes/${id}.json`;
-
-    // Get file content at specific commit
-    const fileContent = await git.show([`${commit}:${resumePath}`]);
-    const resumeData = JSON.parse(fileContent);
-
-    return NextResponse.json(resumeData);
-  } catch (error: any) {
-    console.error('Error fetching version:', error);
-    return NextResponse.json(
-      { error: 'Failed to fetch version', details: error.message },
-      { status: 500 }
-    );
+    // This route used to read `resumes/${id}.json` directly. Files are stored
+    // as `<slug>-<id8>.json`, so it 500'd on every request; resolve() is the
+    // only correct way to get from an id to a path.
+    const { relPath } = await resolve(id);
+    return NextResponse.json(parseResume(JSON.parse(await showText(commit, relPath))));
+  } catch (error) {
+    return errorResponse(error, 'Failed to load that version');
   }
 }
-

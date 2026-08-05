@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import GitConnectionForm from '@/components/GitConnectionForm';
 import ResumeList from '@/components/ResumeList';
 import ImportModal from '@/components/ImportModal';
 import LoadingSpinner from '@/components/LoadingSpinner';
-import Toast from '@/components/Toast';
+import ToastContainer from '@/components/ToastContainer';
+import ConfirmDialog from '@/components/ConfirmDialog';
 import { useToast } from '@/hooks/useToast';
 import { ResumeMetadata } from '@/components/ResumeCard';
 import { gitConfigStorage } from '@/lib/gitConfig';
@@ -18,41 +19,40 @@ export default function Home() {
   const [loading, setLoading] = useState(true);
   const [resumes, setResumes] = useState<ResumeMetadata[]>([]);
   const [showImportModal, setShowImportModal] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
 
-  useEffect(() => {
-    checkConnection();
-  }, []);
-
-  const checkConnection = async () => {
-    try {
-      const res = await fetch('/api/git/status');
-      const data = await res.json();
-      setIsConnected(data.isConnected);
-      
-      if (data.isConnected) {
-        loadResumes();
-      }
-    } catch (error) {
-      setIsConnected(false);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const loadResumes = async () => {
+  const loadResumes = useCallback(async () => {
     try {
       const res = await fetch('/api/resumes/list');
       const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Request failed');
       setResumes(data.resumes || []);
     } catch (err) {
       console.error('Failed to load resumes:', err);
-      error('Failed to load resumes. Please try again.');
+      error('Could not load your resumes. Check that the repository is still reachable.');
     }
-  };
+  }, [error]);
+
+  useEffect(() => {
+    const checkConnection = async () => {
+      try {
+        const res = await fetch('/api/git/status');
+        const data = await res.json();
+        setIsConnected(data.isConnected);
+        if (data.isConnected) await loadResumes();
+      } catch {
+        setIsConnected(false);
+      } finally {
+        setLoading(false);
+      }
+    };
+    checkConnection();
+  }, [loadResumes]);
 
   const handleConnect = () => {
     setIsConnected(true);
-    success('Successfully connected to Git repository!');
+    success('Connected to the repository.');
     loadResumes();
   };
 
@@ -61,18 +61,26 @@ export default function Home() {
   };
 
   const handleCreateNew = async () => {
+    if (creating) return;
+    setCreating(true);
     try {
-      info('Creating new resume...');
       const res = await fetch('/api/resumes/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: 'New Resume', category: 'General' }),
       });
       const data = await res.json();
-      success('Resume created successfully!');
+      // The old version navigated on any response, including an error one, so
+      // a failed create sent the user to an editor for a resume that did not
+      // exist.
+      if (!res.ok || !data.id) {
+        throw new Error(data.error || 'Create failed');
+      }
       router.push(`/editor/${data.id}`);
     } catch (err) {
-      error('Failed to create resume. Please try again.');
+      console.error('Failed to create resume:', err);
+      error('Could not create the resume. Please try again.');
+      setCreating(false);
     }
   };
 
@@ -111,10 +119,7 @@ export default function Home() {
           </a>
           {isConnected && (
             <button
-              onClick={() => {
-                gitConfigStorage.clear();
-                setIsConnected(false);
-              }}
+              onClick={() => setConfirmDisconnect(true)}
               className="px-4 py-2 text-sm text-red-600 hover:bg-red-50 rounded-lg transition-all"
             >
               Disconnect
@@ -146,15 +151,23 @@ export default function Home() {
         />
       )}
 
-      {/* Toast Notifications */}
-      {toasts.map((toast) => (
-        <Toast
-          key={toast.id}
-          message={toast.message}
-          type={toast.type}
-          onClose={() => removeToast(toast.id)}
-        />
-      ))}
+      <ConfirmDialog
+        isOpen={confirmDisconnect}
+        title="Disconnect this repository?"
+        message="Your resumes stay in the repository and on disk. You will need the repository URL and an access token to reconnect."
+        confirmText="Disconnect"
+        type="warning"
+        onConfirm={() => {
+          gitConfigStorage.clear();
+          setIsConnected(false);
+          setResumes([]);
+          setConfirmDisconnect(false);
+          info('Disconnected.');
+        }}
+        onCancel={() => setConfirmDisconnect(false)}
+      />
+
+      <ToastContainer toasts={toasts} onDismiss={removeToast} />
     </main>
   );
 }

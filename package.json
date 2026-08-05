@@ -8,11 +8,14 @@
     "url": "https://github.com/NilkanthSuthar/ResumeFoundry.git"
   },
   "scripts": {
-    "dev": "concurrently \"npm run mcp-bridge\" \"next dev --turbopack\" --names \"MCP,Next\" --prefix-colors \"blue,green\" --kill-others-on-fail",
-    "dev:next-only": "next dev --turbopack",
+    "dev": "next dev --turbopack",
+    "dev:mcp": "concurrently \"npm run mcp-bridge\" \"next dev --turbopack\" --names \"MCP,Next\" --prefix-colors \"blue,green\" --kill-others-on-fail",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
     "mcp-bridge": "node mcp-bridge.js"
   },
   "dependencies": {
@@ -28,7 +31,8 @@
     "react-dom": "^19.0.0",
     "react-hook-form": "^7.54.2",
     "simple-git": "^3.27.0",
-    "uuid": "^11.0.3"
+    "uuid": "^11.0.3",
+    "zod": "^4.4.3"
   },
   "devDependencies": {
     "@types/node": "^20",
@@ -37,6 +41,7 @@
     "concurrently": "^9.2.1",
     "eslint": "^9",
     "eslint-config-next": "16.0.3",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^4.1.10"
   }
 }

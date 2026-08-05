@@ -1,67 +1,38 @@
 import { NextResponse } from 'next/server';
-import fs from 'fs/promises';
-import path from 'path';
-import { v4 as uuidv4 } from 'uuid';
+import { create } from '@/lib/resumeStore';
 import { parseResumeWithGemini } from '@/lib/geminiClient';
 import { formatDocxTextForParsing } from '@/lib/docxParser';
-
-const WORKSPACE_PATH = process.env.WORKSPACE_PATH || './workspace/resumes';
+import { badRequest, errorResponse, readJson } from '@/lib/apiError';
 
 export async function POST(request: Request) {
   try {
-    const { filename, extractedText, name, category } = await request.json();
+    const body = await readJson<{
+      extractedText?: string;
+      name?: string;
+      category?: string;
+    }>(request);
 
+    const extractedText = body?.extractedText?.trim();
     if (!extractedText) {
-      return NextResponse.json({ error: 'Extracted text is required' }, { status: 400 });
+      return badRequest('Extracted text is required');
     }
 
-    // Format and parse with Gemini
-    const formattedText = formatDocxTextForParsing(extractedText);
-    const parsedData = await parseResumeWithGemini(formattedText);
+    const parsedData = await parseResumeWithGemini(
+      formatDocxTextForParsing(extractedText)
+    );
 
-    // Create resume in workspace
-    const resumesPath = path.join(WORKSPACE_PATH, 'resumes');
-    const metadataPath = path.join(resumesPath, '.metadata.json');
-
-    await fs.mkdir(resumesPath, { recursive: true });
-
-    const id = uuidv4();
-    const resumeName = name || parsedData.basics?.name || 'Imported Resume';
-    const fileName = `${resumeName.toLowerCase().replace(/\s+/g, '-')}-${id.slice(0, 8)}.json`;
-    const resumePath = path.join(resumesPath, fileName);
-
-    // Save resume data
-    await fs.writeFile(resumePath, JSON.stringify(parsedData, null, 2));
-
-    // Update metadata
-    let metadata: { resumes: any[] } = { resumes: [] };
-    try {
-      const metadataContent = await fs.readFile(metadataPath, 'utf-8');
-      metadata = JSON.parse(metadataContent);
-    } catch {
-      // Metadata doesn't exist yet
-    }
-
-    metadata.resumes.push({
-      id,
-      name: resumeName,
-      fileName,
-      category: category || 'General',
-      lastModified: new Date(),
-      commits: 0,
-      hasPDF: false
+    const meta = await create({
+      name: body?.name?.trim() || parsedData.basics.name || 'Imported Resume',
+      category: body?.category,
+      data: parsedData,
     });
 
-    await fs.writeFile(metadataPath, JSON.stringify(metadata, null, 2));
-
-    return NextResponse.json({ 
-      id, 
+    return NextResponse.json({
+      id: meta.id,
       parsedData,
-      message: 'Resume imported successfully' 
+      message: 'Resume imported successfully',
     });
-  } catch (error: any) {
-    console.error('Import error:', error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error) {
+    return errorResponse(error, 'Failed to import resume');
   }
 }
-

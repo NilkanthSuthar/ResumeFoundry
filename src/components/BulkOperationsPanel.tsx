@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { CheckSquare, Square, Trash2, Copy, Download, Upload, X } from 'lucide-react';
+import { CheckSquare, Square, Trash2, Copy, Download, X } from 'lucide-react';
 import { ResumeData } from '@/types/resume';
 import ConfirmDialog from './ConfirmDialog';
 
@@ -13,7 +13,6 @@ interface BulkOperationsPanelProps {
 
 export default function BulkOperationsPanel({ data, onChange, onClose }: BulkOperationsPanelProps) {
   const [selectedItems, setSelectedItems] = useState<Set<string>>(new Set());
-  const [operation, setOperation] = useState<'delete' | 'duplicate' | 'export' | 'reorder' | null>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   const projects = data.projects ?? [];

@@ -10,7 +10,7 @@ export default function KeyboardShortcutsHelp() {
     { keys: ['Ctrl', 'Z'], action: 'Undo' },
     { keys: ['Ctrl', 'Y'], action: 'Redo' },
     { keys: ['Ctrl', 'S'], action: 'Save & Commit' },
-    { keys: ['Ctrl', 'P'], action: 'Export PDF' },
+    { keys: ['Ctrl', 'Shift', 'P'], action: 'Export PDF' },
     { keys: ['Ctrl', 'H'], action: 'View History' },
     { keys: ['Ctrl', 'B'], action: 'Toggle Preview' },
     { keys: ['Esc'], action: 'Close Modals' },

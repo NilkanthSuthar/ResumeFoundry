@@ -10,9 +10,17 @@ interface ToastProps {
   type: ToastType;
   duration?: number;
   onClose: () => void;
+  /** False when a container handles placement, as ToastContainer does. */
+  positioned?: boolean;
 }
 
-export default function Toast({ message, type, duration = 5000, onClose }: ToastProps) {
+export default function Toast({
+  message,
+  type,
+  duration = 5000,
+  onClose,
+  positioned = true,
+}: ToastProps) {
   const [isVisible, setIsVisible] = useState(true);
 
   useEffect(() => {
@@ -40,7 +48,7 @@ export default function Toast({ message, type, duration = 5000, onClose }: Toast
 
   return (
     <div
-      className={`fixed bottom-4 right-4 z-[100] transition-all duration-300 ${
+      className={`${positioned ? 'fixed bottom-4 right-4 z-[100]' : ''} transition-all duration-300 ${
         isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2'
       }`}
     >

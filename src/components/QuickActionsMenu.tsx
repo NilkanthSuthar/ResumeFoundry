@@ -1,20 +1,17 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
-import { 
-  Zap, 
-  Save, 
-  FileDown, 
-  History, 
-  Copy, 
-  Trash2, 
-  Eye, 
+import {
+  Zap,
+  Save,
+  FileDown,
+  History,
+  Copy,
+  Trash2,
+  Eye,
   EyeOff,
   Download,
   Upload,
-  GitBranch,
-  FileText,
-  Settings,
   CheckSquare
 } from 'lucide-react';
 
@@ -25,7 +22,6 @@ interface QuickActionsMenuProps {
   onDuplicate?: () => void;
   onDelete?: () => void;
   onTogglePreview?: () => void;
-  onExportJSON?: () => void;
   onImportTemplate?: () => void;
   onBulkOperations?: () => void;
   showPreview?: boolean;
@@ -39,7 +35,6 @@ export default function QuickActionsMenu({
   onDuplicate,
   onDelete,
   onTogglePreview,
-  onExportJSON,
   onImportTemplate,
   onBulkOperations,
   showPreview = true,
@@ -76,7 +71,7 @@ export default function QuickActionsMenu({
     {
       icon: FileDown,
       label: 'Export PDF',
-      shortcut: 'Ctrl+P',
+      shortcut: 'Ctrl+Shift+P',
       onClick: onExportPDF,
       color: 'text-green-600',
       bgHover: 'hover:bg-green-50',
@@ -171,8 +166,8 @@ export default function QuickActionsMenu({
     <div className="relative" ref={menuRef}>
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-purple-600 to-blue-600 text-white rounded-lg font-medium shadow-md hover:shadow-lg transition-all duration-200"
-        title="Quick Actions (Ctrl+K)"
+        className="btn-lift flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-purple-600 to-blue-600 text-white rounded-lg font-medium shadow-md hover:shadow-lg transition-all duration-200"
+        title="Quick Actions"
       >
         <Zap className="w-4 h-4" />
         <span>Quick Actions</span>
