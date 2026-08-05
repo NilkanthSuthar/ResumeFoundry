@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/response';
+import { NextResponse } from 'next/server';
 import simpleGit from 'simple-git';
 import path from 'path';
 import fs from 'fs/promises';

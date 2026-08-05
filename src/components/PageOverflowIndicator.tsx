@@ -4,7 +4,7 @@ import { useEffect, useState, useRef } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 
 interface PageOverflowIndicatorProps {
-  resumeRef: React.RefObject<HTMLDivElement>;
+  resumeRef: React.RefObject<HTMLDivElement | null>;
 }
 
 export default function PageOverflowIndicator({ resumeRef }: PageOverflowIndicatorProps) {
