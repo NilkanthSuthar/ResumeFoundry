@@ -46,7 +46,7 @@ export default function EditorPage() {
    */
   const [formResetToken, setFormResetToken] = useState(0);
 
-  const handleAutoSave = useCallback(
+  const scheduleAutoSave = useCallback(
     (updatedData: ResumeData) => {
       if (autoSaveTimeoutRef.current) clearTimeout(autoSaveTimeoutRef.current);
 
@@ -83,12 +83,19 @@ export default function EditorPage() {
     reset: resetHistory,
     historyLength,
     currentIndex,
-  } = useUndoRedo<ResumeData | null>(null, {
-    maxHistory: 50,
-    onStateChange: (newData) => {
-      if (newData) handleAutoSave(newData);
-    },
-  });
+  } = useUndoRedo<ResumeData | null>(null, { maxHistory: 50 });
+
+  /**
+   * Autosave follows the data, but only after a deliberate change — loading a
+   * resume must not immediately write it back, and neither must a re-render.
+   */
+  const pendingSaveRef = useRef(false);
+
+  useEffect(() => {
+    if (!pendingSaveRef.current || !data) return;
+    pendingSaveRef.current = false;
+    scheduleAutoSave(data);
+  }, [data, scheduleAutoSave]);
 
   useEffect(() => {
     let cancelled = false;
@@ -118,23 +125,43 @@ export default function EditorPage() {
   }, [resumeId, router, resetHistory, error]);
 
   const handleUndo = useCallback(() => {
+    pendingSaveRef.current = true;
     undo();
     setFormResetToken((token) => token + 1);
   }, [undo]);
 
   const handleRedo = useCallback(() => {
+    pendingSaveRef.current = true;
     redo();
     setFormResetToken((token) => token + 1);
   }, [redo]);
 
+  /**
+   * Read without making the callback depend on the current value, so the form
+   * subscription is not torn down and rebuilt on every keystroke.
+   */
+  const dataRef = useRef<ResumeData | null>(null);
+  useEffect(() => {
+    dataRef.current = data;
+  }, [data]);
+
   const handleChange = useCallback(
-    (updatedData: ResumeData) => setData(updatedData),
+    (updatedData: ResumeData) => {
+      // Drop changes that change nothing. Resetting the form after an undo
+      // makes react-hook-form echo the restored values straight back, and each
+      // echo would otherwise land in the timeline as a fresh entry — one undo
+      // click added eleven of them.
+      if (JSON.stringify(updatedData) === JSON.stringify(dataRef.current)) return;
+      pendingSaveRef.current = true;
+      setData(updatedData);
+    },
     [setData]
   );
 
   /** Applied by the bulk panel, which edits data wholesale rather than field by field. */
   const handleExternalChange = useCallback(
     (updatedData: ResumeData) => {
+      pendingSaveRef.current = true;
       setData(updatedData);
       setFormResetToken((token) => token + 1);
     },

@@ -67,11 +67,30 @@ describe('ResumeDataSchema', () => {
   it('defaults missing highlights to an empty array rather than failing', () => {
     const parsed = ResumeDataSchema.parse({
       ...valid,
-      work: [
-        { id: '1', company: 'C', position: 'P', startDate: 'Jan 2020', summary: '' },
-      ],
+      work: [{ id: '1', company: 'C', position: 'P', startDate: 'Jan 2020' }],
     });
     expect(parsed.work[0].highlights).toEqual([]);
+  });
+
+  it('leaves absent optional scalars absent instead of writing empty strings', () => {
+    // Materializing these as "" adds a key to every entry on the next save,
+    // which turns a one-line resume edit into a whole-file diff.
+    const parsed = ResumeDataSchema.parse({
+      ...valid,
+      work: [{ id: '1', company: 'C', position: 'P', startDate: 'Jan 2020' }],
+      education: [
+        {
+          id: '1',
+          institution: 'I',
+          area: 'A',
+          studyType: 'BSc',
+          startDate: 'Sep 2020',
+        },
+      ],
+    });
+
+    expect('summary' in parsed.work[0]).toBe(false);
+    expect('score' in parsed.education[0]).toBe(false);
   });
 
   it('drops unknown top-level keys instead of storing them', () => {

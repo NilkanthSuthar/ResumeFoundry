@@ -12,7 +12,19 @@ import { z } from 'zod';
  * resume whose `work` is an object rather than an array is corrupt.
  */
 
-const optionalText = z.string().optional();
+/**
+ * An optional string where blank means absent.
+ *
+ * Form inputs always submit a string, so an untouched field arrives as `''`.
+ * Storing that adds a key to the file and leaves it there forever — and
+ * clearing a field would otherwise read as "set to empty" rather than "removed".
+ * Normalising here keeps saved resumes to the fields that actually carry
+ * content, which is what makes the committed diffs readable.
+ */
+const optionalText = z
+  .string()
+  .optional()
+  .transform((value) => (value === undefined || value.trim() === '' ? undefined : value));
 
 export const ResumeProfileSchema = z.object({
   network: z.string(),
@@ -38,7 +50,11 @@ export const ResumeWorkSchema = z.object({
   startDate: z.string(),
   endDate: optionalText,
   location: optionalText,
-  summary: z.string().default(''),
+  // No `.default('')` on scalars: materializing an absent field as an empty
+  // string adds a key to every entry on the next save. In an app whose point is
+  // legible diffs of resume changes, that is permanent noise. Arrays keep their
+  // defaults because downstream code iterates them.
+  summary: optionalText,
   highlights: z.array(z.string()).default([]),
 });
 

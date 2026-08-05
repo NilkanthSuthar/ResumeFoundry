@@ -5,6 +5,17 @@ interface ResumePreviewProps {
   data: ResumeData;
 }
 
+/**
+ * Blank entries are not content.
+ *
+ * The PDF generator already skips them, but the preview rendered an empty
+ * bullet for every blank highlight — so a resume with unfilled slots looked
+ * different on screen than in the exported file, and the page-overflow warning
+ * measured space the PDF would never use. Both sides now agree.
+ */
+const present = (values: string[] | undefined): string[] =>
+  (values ?? []).filter((value) => value && value.trim());
+
 const ResumePreview = forwardRef<HTMLDivElement, ResumePreviewProps>(({ data }, ref) => {
   const { basics, work, education, skills, projects } = data;
 
@@ -46,10 +57,10 @@ const ResumePreview = forwardRef<HTMLDivElement, ResumePreviewProps>(({ data }, 
                   <span>{edu.studyType} - {edu.area}, {edu.institution}</span>
                   <span>{edu.startDate} – {edu.endDate}</span>
                 </div>
-                {edu.courses && edu.courses.length > 0 && (
+                {present(edu.courses).length > 0 && (
                   <div className="mt-0">
                     <span>Relevant Coursework: </span>
-                    <span>{edu.courses.join(', ')}</span>
+                    <span>{present(edu.courses).join(', ')}</span>
                   </div>
                 )}
               </div>
@@ -73,9 +84,9 @@ const ResumePreview = forwardRef<HTMLDivElement, ResumePreviewProps>(({ data }, 
                   <span>{job.company}</span>
                   <span>{job.location}</span>
                 </div>
-                {job.highlights && job.highlights.length > 0 && (
+                {present(job.highlights).length > 0 && (
                   <ul className="list-disc list-outside ml-5 space-y-0 text-justify">
-                    {job.highlights.map((highlight, i) => (
+                    {present(job.highlights).map((highlight, i) => (
                       <li key={i} className="pl-1">{highlight}</li>
                     ))}
                   </ul>
@@ -111,7 +122,7 @@ const ResumePreview = forwardRef<HTMLDivElement, ResumePreviewProps>(({ data }, 
             {skills.map((skill, i) => (
               <div key={i} className="flex">
                 <span className="font-bold min-w-[140px]">{skill.name}:</span>
-                <span className="flex-1">{skill.keywords.join(', ')}</span>
+                <span className="flex-1">{present(skill.keywords).join(', ')}</span>
               </div>
             ))}
           </div>
