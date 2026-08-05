@@ -100,7 +100,10 @@ export async function GET(request: Request) {
     ...healthStatus,
     responseTime: `${responseTime}ms`
   }, {
-    status: healthStatus.status === 'healthy' ? 200 : 503
+    // 503 is reserved for genuinely unhealthy. 'degraded' covers optional
+    // subsystems being absent — MCP not running, for instance — which is a
+    // supported configuration, not an outage.
+    status: healthStatus.status === 'unhealthy' ? 503 : 200
   });
 }
 

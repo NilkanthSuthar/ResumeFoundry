@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { errorMessage } from '@/lib/apiError';
+import { redactCredentials } from '@/lib/gitWorkspace';
 import simpleGit from 'simple-git';
 import fs from 'fs/promises';
 import path from 'path';
@@ -50,7 +51,7 @@ export async function GET() {
 
     return NextResponse.json({
       isConnected: true,
-      repoUrl: remotes[0]?.refs?.fetch || 'Unknown',
+      repoUrl: redactCredentials(remotes[0]?.refs?.fetch),
       currentBranch: branch.current,
       resumeCount,
       hasUncommittedChanges: !status.isClean(),
