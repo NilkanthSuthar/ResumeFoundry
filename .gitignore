@@ -80,6 +80,7 @@ mcp-temp/
 my-*
 personal-*
 
-# Documentation files (keep only README.md)
+# Documentation files (keep only README.md and docs/)
 *.md
 !README.md
+!docs/**/*.md
