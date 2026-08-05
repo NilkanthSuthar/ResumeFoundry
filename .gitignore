@@ -57,12 +57,12 @@ temp_ignore/
 temp/
 
 # Resume data and PDFs
+# Anchored to the repo root on purpose: bare "resumes/" and "pdfs/" match at any
+# depth, which silently excluded src/app/api/resumes/ from version control.
 *.pdf
-/data
 /data/
-data/
-resumes/
-pdfs/
+/resumes/
+/pdfs/
 
 # API keys and secrets
 *.key

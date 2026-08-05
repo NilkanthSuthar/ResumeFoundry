@@ -16,13 +16,35 @@ export default function BulkOperationsPanel({ data, onChange, onClose }: BulkOpe
   const [operation, setOperation] = useState<'delete' | 'duplicate' | 'export' | 'reorder' | null>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
+  const projects = data.projects ?? [];
+
   // Generate list of all items that can be bulk-operated
   const items = [
     ...data.work.map((w, i) => ({ id: `work-${i}`, type: 'work', index: i, label: `${w.position} at ${w.company}` })),
     ...data.education.map((e, i) => ({ id: `education-${i}`, type: 'education', index: i, label: `${e.studyType} at ${e.institution}` })),
-    ...data.projects.map((p, i) => ({ id: `project-${i}`, type: 'project', index: i, label: p.name })),
+    ...projects.map((p, i) => ({ id: `project-${i}`, type: 'project', index: i, label: p.name })),
     ...data.skills.map((s, i) => ({ id: `skill-${i}`, type: 'skill', index: i, label: s.name })),
   ];
+
+  /**
+   * Groups the selection by section with indices sorted high-to-low. Applying
+   * them in that order means an edit never shifts an index that has not been
+   * handled yet — editing low-to-high silently operates on the wrong rows.
+   */
+  const selectionByType = (): Record<string, number[]> => {
+    const grouped: Record<string, number[]> = {};
+    for (const id of selectedItems) {
+      const separator = id.lastIndexOf('-');
+      const type = id.slice(0, separator);
+      const index = Number(id.slice(separator + 1));
+      if (Number.isNaN(index)) continue;
+      (grouped[type] ??= []).push(index);
+    }
+    for (const type of Object.keys(grouped)) {
+      grouped[type].sort((a, b) => b - a);
+    }
+    return grouped;
+  };
 
   const toggleItem = (id: string) => {
     const newSelected = new Set(selectedItems);
@@ -47,82 +69,53 @@ export default function BulkOperationsPanel({ data, onChange, onClose }: BulkOpe
   };
 
   const confirmDelete = () => {
-    const newData = { ...data };
-    const itemsToDelete = Array.from(selectedItems);
+    const grouped = selectionByType();
+    const drop = <T,>(list: T[], indices: number[] = []) =>
+      list.filter((_, i) => !indices.includes(i));
 
-    itemsToDelete.forEach(id => {
-      const [type, indexStr] = id.split('-');
-      const index = parseInt(indexStr);
-
-      switch (type) {
-        case 'work':
-          newData.work = newData.work.filter((_, i) => i !== index);
-          break;
-        case 'education':
-          newData.education = newData.education.filter((_, i) => i !== index);
-          break;
-        case 'project':
-          newData.projects = newData.projects.filter((_, i) => i !== index);
-          break;
-        case 'skill':
-          newData.skills = newData.skills.filter((_, i) => i !== index);
-          break;
-      }
+    onChange({
+      ...data,
+      work: drop(data.work, grouped.work),
+      education: drop(data.education, grouped.education),
+      projects: drop(projects, grouped.project),
+      skills: drop(data.skills, grouped.skill),
     });
-
-    onChange(newData);
     setSelectedItems(new Set());
     setShowDeleteConfirm(false);
   };
 
   const handleDuplicate = () => {
-    const newData = { ...data };
-    const itemsToDuplicate = Array.from(selectedItems);
-
-    itemsToDuplicate.forEach(id => {
-      const [type, indexStr] = id.split('-');
-      const index = parseInt(indexStr);
-
-      switch (type) {
-        case 'work':
-          const workCopy = { ...newData.work[index] };
-          newData.work.splice(index + 1, 0, workCopy);
-          break;
-        case 'education':
-          const eduCopy = { ...newData.education[index] };
-          newData.education.splice(index + 1, 0, eduCopy);
-          break;
-        case 'project':
-          const projCopy = { ...newData.projects[index] };
-          newData.projects.splice(index + 1, 0, projCopy);
-          break;
-        case 'skill':
-          const skillCopy = { ...newData.skills[index] };
-          newData.skills.splice(index + 1, 0, skillCopy);
-          break;
+    const grouped = selectionByType();
+    const clone = <T,>(list: T[], indices: number[] = []) => {
+      const next = [...list];
+      for (const index of indices) {
+        if (index < 0 || index >= list.length) continue;
+        next.splice(index + 1, 0, { ...next[index] });
       }
-    });
+      return next;
+    };
 
-    onChange(newData);
+    onChange({
+      ...data,
+      work: clone(data.work, grouped.work),
+      education: clone(data.education, grouped.education),
+      projects: clone(projects, grouped.project),
+      skills: clone(data.skills, grouped.skill),
+    });
     setSelectedItems(new Set());
   };
 
   const handleExport = () => {
-    const itemsToExport = Array.from(selectedItems).map(id => {
-      const [type, indexStr] = id.split('-');
-      const index = parseInt(indexStr);
+    const sections: Record<string, unknown[]> = {
+      work: data.work,
+      education: data.education,
+      project: projects,
+      skill: data.skills,
+    };
 
-      switch (type) {
-        case 'work':
-          return { type, data: data.work[index] };
-        case 'education':
-          return { type, data: data.education[index] };
-        case 'project':
-          return { type, data: data.projects[index] };
-        case 'skill':
-          return { type, data: data.skills[index] };
-      }
-    });
+    const itemsToExport = items
+      .filter((item) => selectedItems.has(item.id))
+      .map((item) => ({ type: item.type, data: sections[item.type]?.[item.index] }));
 
     const blob = new Blob([JSON.stringify(itemsToExport, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
