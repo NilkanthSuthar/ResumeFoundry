@@ -1,9 +1,11 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { X, ArrowLeft, ArrowRight } from 'lucide-react';
+import { useState, useEffect, useCallback } from 'react';
+import { X, ArrowRight } from 'lucide-react';
 import { ResumeData } from '@/types/resume';
 import ResumePreview from './ResumePreview';
+import ToastContainer from './ToastContainer';
+import { useToast } from '@/hooks/useToast';
 
 interface VisualDiffViewerProps {
   resumeId: string;
@@ -18,6 +20,7 @@ interface CommitInfo {
 }
 
 export default function VisualDiffViewer({ resumeId, onClose }: VisualDiffViewerProps) {
+  const { toasts, removeToast, error } = useToast();
   const [commits, setCommits] = useState<CommitInfo[]>([]);
   const [selectedCommit1, setSelectedCommit1] = useState<string>('');
   const [selectedCommit2, setSelectedCommit2] = useState<string>('');
@@ -29,68 +32,68 @@ export default function VisualDiffViewer({ resumeId, onClose }: VisualDiffViewer
   const [viewMode, setViewMode] = useState<'side-by-side' | 'text-diff'>('side-by-side');
 
   useEffect(() => {
-    loadCommits();
-  }, [resumeId]);
+    let cancelled = false;
 
-  const loadCommits = async () => {
-    try {
-      const res = await fetch(`/api/history/${resumeId}`);
-      const data = await res.json();
-      if (data.commits) {
-        setCommits(data.commits);
+    (async () => {
+      try {
+        const res = await fetch(`/api/history/${resumeId}`);
+        const data = await res.json();
+        if (cancelled) return;
+        if (!res.ok) throw new Error(data.error || 'Request failed');
+
+        setCommits(data.commits || []);
         // Pre-select the two most recent commits
-        if (data.commits.length >= 2) {
+        if (data.commits?.length >= 2) {
           setSelectedCommit1(data.commits[0].hash);
           setSelectedCommit2(data.commits[1].hash);
         }
+      } catch (err) {
+        if (cancelled) return;
+        console.error('Failed to load commits:', err);
+        error('Could not load the commit list.');
+      } finally {
+        if (!cancelled) setLoading(false);
       }
-    } catch (error) {
-      console.error('Failed to load commits:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
+    })();
 
-  const handleCompare = async () => {
-    if (!selectedCommit1 || !selectedCommit2) {
-      alert('Please select two commits to compare');
-      return;
-    }
+    return () => {
+      cancelled = true;
+    };
+  }, [resumeId, error]);
+
+  const handleCompare = useCallback(async () => {
+    if (!selectedCommit1 || !selectedCommit2) return;
 
     setComparing(true);
-
     try {
-      // Fetch both versions
       const [res1, res2] = await Promise.all([
         fetch(`/api/history/${resumeId}/version?commit=${selectedCommit1}`),
-        fetch(`/api/history/${resumeId}/version?commit=${selectedCommit2}`)
+        fetch(`/api/history/${resumeId}/version?commit=${selectedCommit2}`),
       ]);
 
-      const [version1, version2] = await Promise.all([
-        res1.json(),
-        res2.json()
-      ]);
+      if (!res1.ok || !res2.ok) throw new Error('One of the versions could not be read');
 
+      const [version1, version2] = await Promise.all([res1.json(), res2.json()]);
       setData1(version1);
       setData2(version2);
 
-      // Get text diff
-      const diffRes = await fetch(`/api/history/${resumeId}/diff?from=${selectedCommit2}&to=${selectedCommit1}`);
+      const diffRes = await fetch(
+        `/api/history/${resumeId}/diff?from=${selectedCommit2}&to=${selectedCommit1}`
+      );
       const diffData = await diffRes.json();
+      if (!diffRes.ok) throw new Error(diffData.error || 'Diff failed');
       setTextDiff(diffData.diff || '');
-    } catch (error) {
-      console.error('Failed to compare versions:', error);
-      alert('Failed to load versions for comparison');
+    } catch (err) {
+      console.error('Failed to compare versions:', err);
+      error('Could not compare those two versions.');
     } finally {
       setComparing(false);
     }
-  };
+  }, [error, resumeId, selectedCommit1, selectedCommit2]);
 
   useEffect(() => {
-    if (selectedCommit1 && selectedCommit2) {
-      handleCompare();
-    }
-  }, [selectedCommit1, selectedCommit2]);
+    if (selectedCommit1 && selectedCommit2) handleCompare();
+  }, [selectedCommit1, selectedCommit2, handleCompare]);
 
   if (loading) {
     return (
@@ -242,6 +245,8 @@ export default function VisualDiffViewer({ resumeId, onClose }: VisualDiffViewer
           </div>
         )}
       </div>
+
+      <ToastContainer toasts={toasts} onDismiss={removeToast} />
     </div>
   );
 }

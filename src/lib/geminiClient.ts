@@ -1,9 +1,18 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
+import { ResumeData } from '@/types/resume';
+import { ResumeValidationError, parseResume } from '@/lib/resumeStore';
+import { errorMessage } from '@/lib/apiError';
+
+export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || '');
 
-export async function parseResumeWithGemini(extractedText: string) {
-  const model = genAI.getGenerativeModel({ model: process.env.GEMINI_MODEL || 'gemini-2.0-flash-exp' });
+export async function parseResumeWithGemini(
+  extractedText: string
+): Promise<ResumeData> {
+  const model = genAI.getGenerativeModel({
+    model: process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL,
+  });
 
   const prompt = `Parse this resume text into JSON format with these exact sections:
 
@@ -96,42 +105,32 @@ ${extractedText}`;
     // Remove markdown code blocks if present
     const cleanedText = text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
     
-    const parsedData = JSON.parse(cleanedText);
-    
-    // Post-processing: Ensure LinkedIn and GitHub are properly placed
-    if (parsedData.basics && parsedData.basics.profiles && Array.isArray(parsedData.basics.profiles)) {
-      // Find LinkedIn profile
-      const linkedInProfile = parsedData.basics.profiles.find(
-        (p: any) => p.network?.toLowerCase() === 'linkedin'
-      );
-      
-      // If LinkedIn found and basics.url is empty, use LinkedIn URL
-      if (linkedInProfile && linkedInProfile.url && !parsedData.basics.url) {
-        parsedData.basics.url = linkedInProfile.url;
-      }
-      
-      // Ensure GitHub is first in profiles array (for form mapping)
-      const githubProfile = parsedData.basics.profiles.find(
-        (p: any) => p.network?.toLowerCase() === 'github'
-      );
-      
-      if (githubProfile) {
-        // Remove GitHub from current position
-        parsedData.basics.profiles = parsedData.basics.profiles.filter(
-          (p: any) => p.network?.toLowerCase() !== 'github'
-        );
-        // Add GitHub as first item
-        parsedData.basics.profiles.unshift(githubProfile);
-      }
-    } else if (parsedData.basics) {
-      // Initialize profiles array if it doesn't exist
-      parsedData.basics.profiles = [];
+    // Model output is untrusted input. It was previously written to disk as-is,
+    // so a malformed response became a corrupt resume file that every later
+    // read had to cope with. Validate before anything else touches it.
+    const parsedData = parseResume(JSON.parse(cleanedText));
+
+    const profiles = parsedData.basics.profiles ?? [];
+
+    // Fall back to the LinkedIn profile for the headline URL when none was set.
+    const linkedIn = profiles.find((p) => p.network?.toLowerCase() === 'linkedin');
+    if (linkedIn?.url && !parsedData.basics.url) {
+      parsedData.basics.url = linkedIn.url;
     }
-    
+
+    // The Basics form binds GitHub to profiles[0], so put it there.
+    const github = profiles.find((p) => p.network?.toLowerCase() === 'github');
+    parsedData.basics.profiles = github
+      ? [github, ...profiles.filter((p) => p.network?.toLowerCase() !== 'github')]
+      : profiles;
+
     return parsedData;
-  } catch (error: any) {
+  } catch (error: unknown) {
+    // Let a schema failure through unchanged so the route can answer 400 with
+    // the offending fields, rather than flattening it into a generic 500.
+    if (error instanceof ResumeValidationError) throw error;
     console.error('Gemini parsing error:', error);
-    throw new Error(`Failed to parse resume: ${error.message}`);
+    throw new Error(`Failed to parse resume: ${errorMessage(error)}`);
   }
 }
 

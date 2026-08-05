@@ -20,7 +20,8 @@ export interface ResumeWork {
   startDate: string;
   endDate?: string;
   location?: string;
-  summary: string;
+  /** Optional: neither the preview nor the PDF renders it, and most resumes omit it. */
+  summary?: string;
   highlights: string[];
 }
 

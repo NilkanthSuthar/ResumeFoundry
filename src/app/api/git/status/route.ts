@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import { errorMessage } from '@/lib/apiError';
+import { redactCredentials } from '@/lib/gitWorkspace';
 import simpleGit from 'simple-git';
 import fs from 'fs/promises';
 import path from 'path';
@@ -49,18 +51,18 @@ export async function GET() {
 
     return NextResponse.json({
       isConnected: true,
-      repoUrl: remotes[0]?.refs?.fetch || 'Unknown',
+      repoUrl: redactCredentials(remotes[0]?.refs?.fetch),
       currentBranch: branch.current,
       resumeCount,
       hasUncommittedChanges: !status.isClean(),
       message: 'Repository connected'
     });
 
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Status check error:', error);
     return NextResponse.json({
       isConnected: false,
-      error: error.message
+      error: errorMessage(error)
     }, { status: 500 });
   }
 }

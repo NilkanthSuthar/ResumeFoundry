@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 
 interface ModuleHealth {
   status: 'healthy' | 'degraded' | 'unhealthy';
   message: string;
-  details?: any;
+  details?: unknown;
   responseTime?: number;
 }
 
@@ -34,29 +35,40 @@ export default function HealthPage() {
   const [health, setHealth] = useState<HealthData | null>(null);
   const [loading, setLoading] = useState(true);
   const [autoRefresh, setAutoRefresh] = useState(false);
+  const [probingGemini, setProbingGemini] = useState(false);
 
-  const fetchHealth = async () => {
+  /**
+   * `probe` sends a real prompt to Gemini. The passive check reports only
+   * whether a key is configured — this page used to spend API quota on every
+   * load and every auto-refresh tick, and a rate-limited reply then showed the
+   * key as broken.
+   */
+  const fetchHealth = useCallback(async (probe = false) => {
     try {
-      const res = await fetch('/api/health');
-      const data = await res.json();
-      setHealth(data);
+      const res = await fetch(probe ? '/api/health?probe=gemini' : '/api/health');
+      setHealth(await res.json());
     } catch (error) {
       console.error('Failed to fetch health:', error);
     } finally {
       setLoading(false);
+      setProbingGemini(false);
     }
-  };
-
-  useEffect(() => {
-    fetchHealth();
   }, []);
 
   useEffect(() => {
-    if (autoRefresh) {
-      const interval = setInterval(fetchHealth, 5000);
-      return () => clearInterval(interval);
-    }
-  }, [autoRefresh]);
+    fetchHealth();
+  }, [fetchHealth]);
+
+  useEffect(() => {
+    if (!autoRefresh) return;
+    const interval = setInterval(() => fetchHealth(), 5000);
+    return () => clearInterval(interval);
+  }, [autoRefresh, fetchHealth]);
+
+  const handleProbeGemini = () => {
+    setProbingGemini(true);
+    fetchHealth(true);
+  };
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -134,7 +146,7 @@ export default function HealthPage() {
                 {autoRefresh ? '⟳ Auto-refresh ON' : 'Auto-refresh OFF'}
               </button>
               <button
-                onClick={fetchHealth}
+                onClick={() => fetchHealth()}
                 className="px-4 py-2 bg-gradient-to-r from-blue-600 to-purple-600 text-white rounded-lg font-medium hover:shadow-lg transition-all"
               >
                 Refresh Now
@@ -192,7 +204,17 @@ export default function HealthPage() {
                 </p>
               )}
 
-              {module.details && (
+              {name === 'gemini' && (
+                <button
+                  onClick={handleProbeGemini}
+                  disabled={probingGemini}
+                  className="mb-3 px-3 py-1.5 text-sm bg-gray-100 text-gray-700 rounded-lg font-medium hover:bg-gray-200 transition-all disabled:opacity-50"
+                >
+                  {probingGemini ? 'Testing…' : 'Send a test request'}
+                </button>
+              )}
+
+              {module.details != null && (
                 <details className="mt-3">
                   <summary className="text-sm text-blue-600 cursor-pointer hover:underline">
                     View details
@@ -228,12 +250,12 @@ export default function HealthPage() {
 
         {/* Back to Home */}
         <div className="mt-6 text-center">
-          <a
+          <Link
             href="/"
             className="inline-block px-6 py-3 bg-gradient-to-r from-gray-700 to-gray-900 text-white rounded-lg font-medium hover:shadow-lg transition-all"
           >
             ← Back to Home
-          </a>
+          </Link>
         </div>
       </div>
     </div>

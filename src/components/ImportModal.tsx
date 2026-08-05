@@ -16,7 +16,8 @@ export default function ImportModal({ onClose, onSuccess }: ImportModalProps) {
   const [parsing, setParsing] = useState(false);
   const [error, setError] = useState('');
   const [extractedText, setExtractedText] = useState('');
-  const [parsedData, setParsedData] = useState<any>(null);
+  const [imported, setImported] = useState(false);
+  const [extractionMethod, setExtractionMethod] = useState<string | null>(null);
 
   const categories = [
     'General',
@@ -70,9 +71,13 @@ export default function ImportModal({ onClose, onSuccess }: ImportModalProps) {
       
       const mcpData = await mcpResponse.json();
       setExtractedText(mcpData.text);
-      
-    } catch (err: any) {
-      setError(err.message || 'Failed to extract text. Make sure MCP Word Document Server is running.');
+      setExtractionMethod(mcpData.method || null);
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Could not read that document. Check that it is a valid .docx file.'
+      );
     } finally {
       setExtracting(false);
     }
@@ -105,16 +110,14 @@ export default function ImportModal({ onClose, onSuccess }: ImportModalProps) {
         throw new Error(data.error || 'Import failed');
       }
 
-      setParsedData(data.parsedData);
-      
-      // Wait a moment to show success, then navigate
-      setTimeout(() => {
-        onSuccess(data.id);
-      }, 1000);
+      setImported(true);
 
-    } catch (err: any) {
-      setError(err.message);
-    } finally {
+      // Brief pause so the success state is visible before the editor replaces it.
+      setTimeout(() => onSuccess(data.id), 1000);
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error ? err.message : 'The import failed. Please try again.'
+      );
       setLoading(false);
       setParsing(false);
     }
@@ -140,11 +143,11 @@ export default function ImportModal({ onClose, onSuccess }: ImportModalProps) {
           <div className="bg-blue-50 border-2 border-blue-200 rounded-lg p-4">
             <h4 className="font-semibold text-blue-900 mb-2">How to Import:</h4>
             <ol className="text-sm text-blue-800 space-y-1 list-decimal list-inside">
-              <li>Click "Choose File" and select your DOCX resume</li>
-              <li>Click "Extract Text" to read the DOCX content</li>
-              <li>Review the extracted text</li>
-              <li>Enter resume name and select category</li>
-              <li>Click "Import & Parse" to convert to JSON using AI</li>
+              <li>Choose your DOCX resume</li>
+              <li>Extract the text from it</li>
+              <li>Review — and correct — what came out</li>
+              <li>Give the resume a name and category</li>
+              <li>Import &amp; Parse turns the text into structured JSON</li>
             </ol>
           </div>
 
@@ -211,6 +214,11 @@ export default function ImportModal({ onClose, onSuccess }: ImportModalProps) {
             <div>
               <label className="block text-sm font-semibold text-gray-700 mb-2">
                 Extracted Text
+                {extractionMethod && (
+                  <span className="ml-2 font-normal text-xs text-gray-500">
+                    via {extractionMethod}
+                  </span>
+                )}
               </label>
               <textarea
                 value={extractedText}
@@ -269,9 +277,11 @@ export default function ImportModal({ onClose, onSuccess }: ImportModalProps) {
           )}
 
           {/* Success Display */}
-          {parsedData && (
+          {imported && (
             <div className="p-4 bg-green-50 border-2 border-green-200 rounded-lg">
-              <p className="text-sm text-green-600 font-medium">✓ Resume parsed successfully! Redirecting to editor...</p>
+              <p className="text-sm text-green-700 font-medium">
+                ✓ Parsed — opening the editor…
+              </p>
             </div>
           )}
         </div>

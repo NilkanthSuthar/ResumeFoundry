@@ -82,7 +82,7 @@ function startMCPServer() {
       isInitialized = false;
       
       // Reject all pending requests
-      for (const [id, { reject: reqReject, timeout }] of pendingRequests.entries()) {
+      for (const { reject: reqReject, timeout } of pendingRequests.values()) {
         clearTimeout(timeout);
         reqReject(new Error('MCP server process terminated'));
       }
@@ -118,7 +118,7 @@ function startMCPServer() {
       }, 10000);
 
       pendingRequests.set(initRequest.id, {
-        resolve: (result) => {
+        resolve: () => {
           clearTimeout(initTimeout);
           isInitialized = true;
           console.log('[MCP Bridge] MCP server initialized successfully');

@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server';
+import { errorMessage } from '@/lib/apiError';
 import simpleGit from 'simple-git';
 import fs from 'fs/promises';
 import path from 'path';
 import { GoogleGenerativeAI } from '@google/generative-ai';
+import { DEFAULT_GEMINI_MODEL } from '@/lib/geminiClient';
 
 const WORKSPACE_PATH = process.env.WORKSPACE_PATH || './workspace/resumes';
 const USE_MCP = process.env.USE_MCP === 'true';
@@ -31,12 +33,13 @@ interface HealthStatus {
 interface ModuleHealth {
   status: 'healthy' | 'degraded' | 'unhealthy';
   message: string;
-  details?: any;
+  details?: unknown;
   responseTime?: number;
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   const startTime = Date.now();
+  const probeGemini = new URL(request.url).searchParams.get('probe') === 'gemini';
   const healthStatus: HealthStatus = {
     status: 'healthy',
     timestamp: new Date().toISOString(),
@@ -59,7 +62,7 @@ export async function GET() {
 
   // Check all modules in parallel
   const checks = await Promise.allSettled([
-    checkGemini(),
+    checkGemini(probeGemini),
     checkGit(),
     checkWorkspace(),
     checkMCP(),
@@ -97,65 +100,73 @@ export async function GET() {
     ...healthStatus,
     responseTime: `${responseTime}ms`
   }, {
-    status: healthStatus.status === 'healthy' ? 200 : 503
+    // 503 is reserved for genuinely unhealthy. 'degraded' covers optional
+    // subsystems being absent — MCP not running, for instance — which is a
+    // supported configuration, not an outage.
+    status: healthStatus.status === 'unhealthy' ? 503 : 200
   });
 }
 
-// Check Gemini AI API
-async function checkGemini(): Promise<ModuleHealth> {
+/**
+ * Configuration-only by default.
+ *
+ * This used to send a real prompt on every page load, spending API quota to
+ * colour a status dot — and a rate-limit response then reported the key as
+ * broken. A live call now happens only when the caller asks for one via
+ * `?probe=gemini`, which the health page wires to an explicit button.
+ */
+async function checkGemini(probe: boolean): Promise<ModuleHealth> {
   const startTime = Date.now();
-  
+  const model = process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL;
+
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    return {
+      status: 'unhealthy',
+      message: 'GEMINI_API_KEY not configured',
+      responseTime: Date.now() - startTime,
+    };
+  }
+
+  if (!probe) {
+    return {
+      status: 'healthy',
+      message: 'API key configured (not verified — run a live test to confirm)',
+      details: { model, configured: true, verified: false },
+      responseTime: Date.now() - startTime,
+    };
+  }
+
   try {
-    const apiKey = process.env.GEMINI_API_KEY;
-    
-    if (!apiKey) {
-      return {
-        status: 'unhealthy',
-        message: 'GEMINI_API_KEY not configured',
-        responseTime: Date.now() - startTime
-      };
-    }
-
-    // Try to initialize the client
     const genAI = new GoogleGenerativeAI(apiKey);
-    const model = genAI.getGenerativeModel({ model: process.env.GEMINI_MODEL || 'gemini-2.0-flash-exp' });
-
-    // Quick test with minimal token usage
-    const result = await model.generateContent('Test');
+    const result = await genAI
+      .getGenerativeModel({ model })
+      .generateContent('Reply with the single word: ok');
     const response = await result.response;
-    
-    if (response) {
-      return {
-        status: 'healthy',
-        message: 'Gemini API responding',
-        details: {
-          model: process.env.GEMINI_MODEL || 'gemini-2.0-flash-exp',
-          configured: true
-        },
-        responseTime: Date.now() - startTime
-      };
-    }
 
     return {
-      status: 'degraded',
-      message: 'Gemini API responded but with unexpected format',
-      responseTime: Date.now() - startTime
+      status: response ? 'healthy' : 'degraded',
+      message: response
+        ? 'Gemini API responding'
+        : 'Gemini API responded in an unexpected format',
+      details: { model, configured: true, verified: Boolean(response) },
+      responseTime: Date.now() - startTime,
     };
-
-  } catch (error: any) {
-    if (error.message?.includes('API_KEY_INVALID')) {
+  } catch (error: unknown) {
+    if (errorMessage(error).includes('API_KEY_INVALID')) {
       return {
         status: 'unhealthy',
         message: 'Invalid Gemini API key',
-        responseTime: Date.now() - startTime
+        details: { model },
+        responseTime: Date.now() - startTime,
       };
     }
 
     return {
       status: 'degraded',
-      message: 'Gemini API error (may be rate limited)',
-      details: error.message,
-      responseTime: Date.now() - startTime
+      message: 'Gemini API error (possibly rate limited)',
+      details: errorMessage(error),
+      responseTime: Date.now() - startTime,
     };
   }
 }
@@ -188,11 +199,11 @@ async function checkGit(): Promise<ModuleHealth> {
       responseTime: Date.now() - startTime
     };
 
-  } catch (error: any) {
+  } catch (error: unknown) {
     return {
       status: 'unhealthy',
       message: 'Git not available',
-      details: error.message,
+      details: errorMessage(error),
       responseTime: Date.now() - startTime
     };
   }
@@ -263,11 +274,11 @@ async function checkWorkspace(): Promise<ModuleHealth> {
       responseTime: Date.now() - startTime
     };
 
-  } catch (error: any) {
+  } catch (error: unknown) {
     return {
       status: 'unhealthy',
       message: 'Workspace check failed',
-      details: error.message,
+      details: errorMessage(error),
       responseTime: Date.now() - startTime
     };
   }
@@ -277,13 +288,16 @@ async function checkWorkspace(): Promise<ModuleHealth> {
 async function checkMCP(): Promise<ModuleHealth> {
   const startTime = Date.now();
 
+  // Not an error state: DOCX import works through mammoth without MCP. This
+  // reported "degraded" before the fallback was actually wired up, which made
+  // a correctly configured install look broken.
   if (!USE_MCP) {
     return {
-      status: 'degraded',
-      message: 'MCP disabled (using mammoth.js fallback)',
+      status: 'healthy',
+      message: 'MCP disabled — DOCX import uses mammoth',
       details: {
         enabled: false,
-        fallback: 'mammoth.js'
+        extractor: 'mammoth',
       },
       responseTime: Date.now() - startTime
     };
@@ -323,11 +337,11 @@ async function checkMCP(): Promise<ModuleHealth> {
       responseTime: Date.now() - startTime
     };
 
-  } catch (error: any) {
-    if (error.name === 'AbortError') {
+  } catch (error: unknown) {
+    if (error instanceof Error && error.name === 'AbortError') {
       return {
-        status: 'unhealthy',
-        message: 'MCP Bridge Server timeout (not running?)',
+        status: 'degraded',
+        message: 'MCP bridge timed out — is it running?',
         details: {
           url: MCP_PROXY_URL,
           error: 'Connection timeout'
@@ -336,12 +350,14 @@ async function checkMCP(): Promise<ModuleHealth> {
       };
     }
 
+    // Degraded rather than unhealthy: MCP is opt-in and mammoth covers import
+    // when the bridge is down.
     return {
-      status: 'unhealthy',
-      message: 'MCP Bridge Server not reachable',
+      status: 'degraded',
+      message: 'MCP bridge not reachable — DOCX import will fall back to mammoth',
       details: {
         url: MCP_PROXY_URL,
-        error: error.message,
+        error: errorMessage(error),
         suggestion: 'Run: npm run mcp-bridge'
       },
       responseTime: Date.now() - startTime
@@ -377,11 +393,11 @@ async function checkPDF(): Promise<ModuleHealth> {
       responseTime: Date.now() - startTime
     };
 
-  } catch (error: any) {
+  } catch (error: unknown) {
     return {
       status: 'unhealthy',
       message: 'Puppeteer not available',
-      details: error.message,
+      details: errorMessage(error),
       responseTime: Date.now() - startTime
     };
   }
