@@ -228,6 +228,11 @@ Read this before pointing the app at a repository.
 page can read it. It is also embedded in the workspace repository's remote URL,
 so it sits in plaintext in `workspace/resumes/.git/config`.
 
+API responses and logs redact it: `/api/git/status` strips credentials from the
+remote URL before returning it, and git error text is scrubbed before being
+logged or sent to the client. That closes the accidental disclosure paths — it
+does not change where the token is stored.
+
 Given that, treat this as a single-user tool on a machine you control:
 
 - Use a **fine-grained token scoped to the one resume repository**, not a

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { errorMessage } from '@/lib/apiError';
+import { redactSecrets } from '@/lib/gitWorkspace';
 import simpleGit from 'simple-git';
 import fs from 'fs/promises';
 import path from 'path';
@@ -139,13 +140,18 @@ Managed by Resume Version Control application.
       try {
         await localGit.push('origin', branch, ['--set-upstream']);
       } catch (pushError: unknown) {
-        console.error('Push error:', pushError);
+        // The authenticated remote URL appears in git's own error text, so
+        // every one of these messages is scrubbed before it reaches a log.
+        console.error('Push error:', redactSecrets(errorMessage(pushError)));
         // Try force push for new repos
         if (isNewRepo) {
           try {
             await localGit.push('origin', branch, ['--set-upstream', '--force']);
           } catch (forcePushError) {
-            console.error('Force push also failed:', forcePushError);
+            console.error(
+              'Force push also failed:',
+              redactSecrets(errorMessage(forcePushError))
+            );
           }
         }
       }
@@ -156,19 +162,18 @@ Managed by Resume Version Control application.
         repoPath: WORKSPACE_PATH
       });
     } catch (error: unknown) {
-      console.error('Repository initialization error:', error);
+      const detail = redactSecrets(errorMessage(error));
+      console.error('Repository initialization error:', detail);
       return NextResponse.json(
-        { error: `Failed to initialize repository: ${errorMessage(error)}` },
+        { error: `Failed to initialize repository: ${detail}` },
         { status: 500 }
       );
     }
 
   } catch (error: unknown) {
-    console.error('Git connection error:', error);
-    return NextResponse.json(
-      { error: `Connection failed: ${errorMessage(error)}` },
-      { status: 500 }
-    );
+    const detail = redactSecrets(errorMessage(error));
+    console.error('Git connection error:', detail);
+    return NextResponse.json({ error: `Connection failed: ${detail}` }, { status: 500 });
   }
 }
 

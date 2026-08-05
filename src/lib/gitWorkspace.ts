@@ -26,6 +26,42 @@ export function git(): SimpleGit {
   return simpleGit(workspaceRoot());
 }
 
+/**
+ * Strips userinfo from a remote URL.
+ *
+ * Connecting embeds the access token in the remote as
+ * `https://<token>@github.com/...`, so the URL is a live credential. Any place
+ * that URL is returned, logged, or displayed leaks it — /api/git/status handed
+ * the raw value to every caller. Never emit a remote URL without this.
+ */
+export function redactCredentials(remoteUrl: string | undefined | null): string {
+  if (!remoteUrl) return 'Unknown';
+  try {
+    const url = new URL(remoteUrl);
+    if (url.username || url.password) {
+      url.username = '';
+      url.password = '';
+      return url.toString();
+    }
+    return remoteUrl;
+  } catch {
+    // Not a parseable URL — an SSH remote, say. Drop anything before '@' to be
+    // safe rather than returning something that might carry a secret.
+    return remoteUrl.replace(/\/\/[^@/]*@/, '//');
+  }
+}
+
+/**
+ * Removes embedded credentials from anywhere in a block of text.
+ *
+ * Git error output quotes the remote URL back verbatim, so a failed push
+ * produces a message containing the token. These messages are logged and
+ * returned to the client, so they get scrubbed first.
+ */
+export function redactSecrets(text: string): string {
+  return text.replace(/([a-z][a-z0-9+.-]*:\/\/)[^@\s/]+@/gi, '$1');
+}
+
 export async function isRepo(): Promise<boolean> {
   try {
     return await git().checkIsRepo();
@@ -97,7 +133,11 @@ export async function commit(
     await repo.push('origin', branch.current);
     return { committed: true, pushed: true };
   } catch (error) {
-    const pushError = error instanceof Error ? error.message : String(error);
+    // Git echoes the remote URL — token and all — in its error output, and
+    // this message is both logged and returned to the client.
+    const pushError = redactSecrets(
+      error instanceof Error ? error.message : String(error)
+    );
     console.error('Push to origin failed:', pushError);
     return { committed: true, pushed: false, pushError };
   }
