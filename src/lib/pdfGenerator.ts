@@ -149,7 +149,14 @@ export async function generatePDF(resumeData: ResumeData, outputPath: string): P
 </html>
     `;
 
-    await page.setContent(html, { waitUntil: 'networkidle0' });
+    // The CMU Serif faces load from a CDN. If it is unreachable, fall through
+    // rather than hanging: the stylesheet names Times New Roman as a fallback,
+    // and a PDF in the fallback face beats no PDF at all.
+    try {
+      await page.setContent(html, { waitUntil: 'networkidle0', timeout: 15000 });
+    } catch {
+      await page.setContent(html, { waitUntil: 'domcontentloaded' });
+    }
 
     await page.pdf({
       path: outputPath,
@@ -168,20 +175,60 @@ export async function generatePDF(resumeData: ResumeData, outputPath: string): P
   }
 }
 
-function generateResumeHTML(data: ResumeData): string {
+/**
+ * Resume content is user text being spliced into an HTML string. Without
+ * escaping, an ampersand in a company name breaks the markup and a stray
+ * `<script>` in a bullet point runs inside the rendering browser.
+ */
+export function escapeHtml(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/** Joins the parts that are actually present, so absent fields leave no trace. */
+export function joinPresent(parts: (string | undefined | null)[], separator: string): string {
+  return parts
+    .map((part) => (part ?? '').trim())
+    .filter((part) => part.length > 0)
+    .join(separator);
+}
+
+/** Strips a leading protocol so links read as `github.com/user`. */
+function bareUrl(url: string): string {
+  return url.replace(/^https?:\/\//, '');
+}
+
+function link(url: string | undefined): string | undefined {
+  if (!url || !url.trim()) return undefined;
+  const bare = bareUrl(url.trim());
+  return `<a href="https://${escapeHtml(bare)}">${escapeHtml(bare)}</a>`;
+}
+
+export function generateResumeHTML(data: ResumeData): string {
   const { basics, work, education, skills, projects } = data;
+
+  // Every field below is optional in practice. The previous version
+  // interpolated them unconditionally, printing the literal text "undefined"
+  // into the PDF whenever a phone number or location was missing.
+  const contactLine = joinPresent([basics.phone, basics.location], ' | ');
+  const emailLink = basics.email
+    ? `<a href="mailto:${escapeHtml(basics.email)}">${escapeHtml(basics.email)}</a>`
+    : undefined;
+  const linkLine = joinPresent(
+    [emailLink, link(basics.url), ...(basics.profiles ?? []).map((p) => link(p.url))],
+    ' | '
+  );
 
   let html = `
     <header>
-      <h1>${basics.name}</h1>
-      <div class="header-info">
-        ${basics.phone} | ${basics.location}
-      </div>
-      <div class="header-info">
-        <a href="mailto:${basics.email}">${basics.email}</a> |
-        <a href="https://${basics.url}">${basics.url?.replace('https://', '')}</a>
-        ${basics.profiles?.map(p => ` | <a href="https://${p.url}">${p.url.replace('https://', '')}</a>`).join('')}
-      </div>
+      <h1>${escapeHtml(basics.name)}</h1>
+      ${contactLine ? `<div class="header-info">${escapeHtml(contactLine)}</div>` : ''}
+      ${linkLine ? `<div class="header-info">${linkLine}</div>` : ''}
     </header>
   `;
 
@@ -189,16 +236,20 @@ function generateResumeHTML(data: ResumeData): string {
   if (education.length > 0) {
     html += `<section><h2>Education</h2>`;
     education.forEach(edu => {
+      const heading = joinPresent(
+        [joinPresent([edu.studyType, edu.area], ' - '), edu.institution],
+        ', '
+      );
       html += `
         <div class="edu-entry">
           <div class="edu-title">
-            <span>${edu.studyType} - ${edu.area}, ${edu.institution}</span>
-            <span>${edu.startDate} – ${edu.endDate}</span>
+            <span>${escapeHtml(heading)}</span>
+            <span>${escapeHtml(joinPresent([edu.startDate, edu.endDate], ' – '))}</span>
           </div>
           ${edu.courses && edu.courses.length > 0 ? `
             <div>
               <span style="font-weight: bold; font-style: italic;">Relevant Coursework: </span>
-              <span>${edu.courses.join(', ')}</span>
+              <span>${escapeHtml(edu.courses.join(', '))}</span>
             </div>
           ` : ''}
         </div>
@@ -211,19 +262,20 @@ function generateResumeHTML(data: ResumeData): string {
   if (work.length > 0) {
     html += `<section><h2>Experience</h2>`;
     work.forEach(job => {
+      const bullets = (job.highlights ?? []).filter((h) => h && h.trim());
       html += `
         <div class="work-entry">
           <div class="work-title">
-            <span>${job.position}</span>
-            <span>${job.startDate} – ${job.endDate}</span>
+            <span>${escapeHtml(job.position)}</span>
+            <span>${escapeHtml(joinPresent([job.startDate, job.endDate], ' – '))}</span>
           </div>
           <div class="work-company">
-            <span>${job.company}</span>
-            <span>${job.location}</span>
+            <span>${escapeHtml(job.company)}</span>
+            <span>${escapeHtml(job.location)}</span>
           </div>
-          ${job.highlights && job.highlights.length > 0 ? `
+          ${bullets.length > 0 ? `
             <ul>
-              ${job.highlights.map(h => `<li>${h}</li>`).join('')}
+              ${bullets.map(h => `<li>${escapeHtml(h)}</li>`).join('')}
             </ul>
           ` : ''}
         </div>
@@ -238,8 +290,8 @@ function generateResumeHTML(data: ResumeData): string {
     projects.forEach(project => {
       html += `
         <div class="project-entry">
-          <div style="font-weight: bold; margin-bottom: 0;">${project.name}</div>
-          <p style="text-align: justify;">${project.description}</p>
+          <div style="font-weight: bold; margin-bottom: 0;">${escapeHtml(project.name)}</div>
+          <p style="text-align: justify;">${escapeHtml(project.description)}</p>
         </div>
       `;
     });
@@ -252,8 +304,8 @@ function generateResumeHTML(data: ResumeData): string {
     skills.forEach(skill => {
       html += `
         <div class="skills-row">
-          <span class="skill-name">${skill.name}:</span>
-          <span class="skill-keywords">${skill.keywords.join(', ')}</span>
+          <span class="skill-name">${escapeHtml(skill.name)}:</span>
+          <span class="skill-keywords">${escapeHtml((skill.keywords ?? []).join(', '))}</span>
         </div>
       `;
     });

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, Cloud, CloudOff, X } from 'lucide-react';
 
 interface AutoSaveIndicatorProps {
@@ -10,30 +10,31 @@ interface AutoSaveIndicatorProps {
 
 export default function AutoSaveIndicator({ status, lastSaved }: AutoSaveIndicatorProps) {
   const [timeAgo, setTimeAgo] = useState('');
-  const [isVisible, setIsVisible] = useState(true);
-  const [autoHideTimeout, setAutoHideTimeout] = useState<NodeJS.Timeout | null>(null);
+
+  /**
+   * Visibility is derived rather than stored.
+   *
+   * The previous version reset a `isVisible` state to true inside an effect
+   * keyed on `status`, which is a render triggering another render. Recording
+   * only which status has been auto-hidden lets the visible state fall out of a
+   * comparison: any new status is, by definition, not yet hidden.
+   */
+  const [hiddenStatus, setHiddenStatus] = useState<string | null>(null);
+  const autoHideTimeout = useRef<NodeJS.Timeout | null>(null);
+
+  const isVisible = status !== 'idle' && hiddenStatus !== status;
 
   useEffect(() => {
-    // Show indicator when status changes
-    setIsVisible(true);
-    
-    // Clear existing timeout
-    if (autoHideTimeout) {
-      clearTimeout(autoHideTimeout);
-    }
-    
-    // Auto-hide after 5 seconds if saved successfully
+    if (autoHideTimeout.current) clearTimeout(autoHideTimeout.current);
+
+    // Only a successful save fades away on its own; 'saving' and 'error' stay
+    // put until the status itself changes.
     if (status === 'saved') {
-      const timeout = setTimeout(() => {
-        setIsVisible(false);
-      }, 5000);
-      setAutoHideTimeout(timeout);
+      autoHideTimeout.current = setTimeout(() => setHiddenStatus('saved'), 5000);
     }
-    
+
     return () => {
-      if (autoHideTimeout) {
-        clearTimeout(autoHideTimeout);
-      }
+      if (autoHideTimeout.current) clearTimeout(autoHideTimeout.current);
     };
   }, [status]);
 
@@ -59,7 +60,7 @@ export default function AutoSaveIndicator({ status, lastSaved }: AutoSaveIndicat
     return () => clearInterval(interval);
   }, [lastSaved]);
 
-  if (!isVisible || status === 'idle') {
+  if (!isVisible) {
     return null;
   }
 
@@ -108,7 +109,8 @@ export default function AutoSaveIndicator({ status, lastSaved }: AutoSaveIndicat
     <div className={`fixed bottom-6 right-6 bg-white border-2 rounded-lg shadow-lg px-4 py-2 z-40 animate-fade-in flex items-center gap-2 ${getStatusColor()}`}>
       {getStatusDisplay()}
       <button
-        onClick={() => setIsVisible(false)}
+        onClick={() => setHiddenStatus(status)}
+        aria-label="Dismiss save status"
         className="ml-2 hover:bg-gray-100 rounded p-1 transition-colors"
       >
         <X className="w-3 h-3" />

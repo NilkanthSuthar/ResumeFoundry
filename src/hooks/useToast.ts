@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { ToastType } from '@/components/Toast';
 
 interface ToastMessage {
@@ -9,9 +9,13 @@ interface ToastMessage {
 
 export function useToast() {
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  // Date.now() collides when two toasts are raised in the same millisecond —
+  // which is exactly what happens when one action reports success and a
+  // follow-up warning together — and duplicate React keys drop one of them.
+  const nextId = useRef(0);
 
   const showToast = useCallback((message: string, type: ToastType = 'info') => {
-    const id = Date.now().toString();
+    const id = `toast-${nextId.current++}`;
     setToasts((prev) => [...prev, { id, message, type }]);
   }, []);
 

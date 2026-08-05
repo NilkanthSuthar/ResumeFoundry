@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { errorMessage } from '@/lib/apiError';
 import simpleGit from 'simple-git';
 import fs from 'fs/promises';
 import path from 'path';
@@ -56,11 +57,11 @@ export async function GET() {
       message: 'Repository connected'
     });
 
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Status check error:', error);
     return NextResponse.json({
       isConnected: false,
-      error: error.message
+      error: errorMessage(error)
     }, { status: 500 });
   }
 }

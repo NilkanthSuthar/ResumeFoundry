@@ -1,37 +1,29 @@
 import { NextResponse } from 'next/server';
-import fs from 'fs/promises';
-import path from 'path';
-
-const WORKSPACE_PATH = process.env.WORKSPACE_PATH || './workspace/resumes';
+import { read, resolve } from '@/lib/resumeStore';
+import { badRequest, errorResponse, readJson } from '@/lib/apiError';
 
 export async function POST(request: Request) {
   try {
-    const { resumeId } = await request.json();
+    const body = await readJson<{ resumeId?: string }>(request);
+    const resumeId = body?.resumeId?.trim();
 
     if (!resumeId) {
-      return NextResponse.json({ error: 'Resume ID required' }, { status: 400 });
+      return badRequest('Resume ID is required');
     }
 
-    const resumePath = path.join(WORKSPACE_PATH, 'resumes', `${resumeId}.json`);
-    const resumeData = await fs.readFile(resumePath, 'utf-8');
-    const data = JSON.parse(resumeData);
+    // Previously read `resumes/${resumeId}.json`, which is not how files are
+    // named — this route failed for every resume ever created.
+    const { meta } = await resolve(resumeId);
+    const data = await read(resumeId);
+    const fileName = meta.fileName;
 
-    // Create a formatted JSON string
-    const jsonString = JSON.stringify(data, null, 2);
-
-    // Return as downloadable file
-    return new NextResponse(jsonString, {
+    return new NextResponse(JSON.stringify(data, null, 2), {
       headers: {
         'Content-Type': 'application/json',
-        'Content-Disposition': `attachment; filename="resume-${resumeId}.json"`,
+        'Content-Disposition': `attachment; filename="${fileName}"`,
       },
     });
-  } catch (error: any) {
-    console.error('Error exporting JSON:', error);
-    return NextResponse.json(
-      { error: 'Failed to export JSON', details: error.message },
-      { status: 500 }
-    );
+  } catch (error) {
+    return errorResponse(error, 'Failed to export JSON');
   }
 }
-

@@ -1,62 +1,30 @@
 import { NextResponse } from 'next/server';
-
-const MCP_PROXY_URL = process.env.MCP_PROXY_URL || 'http://localhost:3001';
+import { extractDocxText } from '@/lib/docxExtract';
+import { badRequest, errorResponse } from '@/lib/apiError';
 
 export async function POST(request: Request) {
   try {
-    // Get file from FormData
     const formData = await request.formData();
-    const file = formData.get('file') as File;
+    const file = formData.get('file');
 
-    if (!file) {
-      return NextResponse.json({ error: 'No file uploaded' }, { status: 400 });
+    if (!(file instanceof File)) {
+      return badRequest('No file uploaded');
     }
 
-    console.log(`Extracting text from ${file.name} using MCP Word Document Server...`);
-    
-    // Convert file to buffer
+    if (!file.name.toLowerCase().endsWith('.docx')) {
+      return badRequest('File must be a .docx document');
+    }
+
     const buffer = Buffer.from(await file.arrayBuffer());
-
-    // Send to MCP Bridge
-    const mcpResponse = await fetch(`${MCP_PROXY_URL}/extract-text`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/octet-stream',
-        'X-File-Name': file.name,
-      },
-      body: buffer,
-    });
-
-    if (!mcpResponse.ok) {
-      const errorData = await mcpResponse.json().catch(() => ({ error: 'Unknown error' }));
-      console.error('MCP extraction failed:', errorData);
-      return NextResponse.json({ 
-        error: 'MCP extraction failed', 
-        details: errorData.error || errorData 
-      }, { status: 500 });
-    }
-
-    const mcpData = await mcpResponse.json();
-    const extractedText = mcpData.text;
-
-    if (!extractedText || extractedText.trim().length === 0) {
-      return NextResponse.json({ 
-        error: 'No text found in document' 
-      }, { status: 400 });
-    }
-
-    console.log(`Successfully extracted ${extractedText.length} characters using MCP`);
+    const result = await extractDocxText(buffer, file.name);
 
     return NextResponse.json({
-      text: extractedText,
       success: true,
-      method: 'MCP Word Document Server'
+      text: result.text,
+      method: result.method === 'mcp' ? 'MCP Word Document Server' : 'mammoth',
+      ...(result.fallbackReason ? { warning: result.fallbackReason } : {}),
     });
-
-  } catch (error: any) {
-    console.error('Text extraction error:', error);
-    return NextResponse.json({ 
-      error: `Failed to extract text: ${error.message}` 
-    }, { status: 500 });
+  } catch (error) {
+    return errorResponse(error, 'Failed to extract text from the document');
   }
 }

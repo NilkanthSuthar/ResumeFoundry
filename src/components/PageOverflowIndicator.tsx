@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 
 interface PageOverflowIndicatorProps {
@@ -12,34 +12,42 @@ export default function PageOverflowIndicator({ resumeRef }: PageOverflowIndicat
   const [pageCount, setPageCount] = useState(1);
   const [isDismissed, setIsDismissed] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
-  
+
+  /**
+   * The previous measurement is kept in a ref, not read from state. The effect
+   * closed over `overflow` while listing only `[resumeRef]` as a dependency, so
+   * every comparison after the first ran against the value from mount and the
+   * "fits on one page" confirmation never appeared.
+   */
+  const previousOverflow = useRef(0);
+
   useEffect(() => {
     const checkOverflow = () => {
       if (!resumeRef.current) return;
-      
+
       const resumeHeight = resumeRef.current.scrollHeight;
       // Letter page height: 11 inches = 279.4mm = 1056px at 96 DPI
       const pageHeightMM = 279.4; // Letter size: 8.5" x 11"
       const pageHeightPx = (pageHeightMM * 96) / 25.4; // Convert mm to pixels
-      
+
       const pages = Math.ceil(resumeHeight / pageHeightPx);
       const overflowPx = resumeHeight - pageHeightPx;
-      
-      setPageCount(pages);
       const newOverflow = overflowPx > 0 ? overflowPx : 0;
-      
-      // If overflow changed from positive to zero, show success message
-      if (overflow > 0 && newOverflow === 0) {
+      const previous = previousOverflow.current;
+
+      setPageCount(pages);
+
+      if (previous > 0 && newOverflow === 0) {
         setShowSuccess(true);
-        setTimeout(() => setShowSuccess(false), 3000); // Hide after 3 seconds
+        setTimeout(() => setShowSuccess(false), 3000);
       }
-      
-      setOverflow(newOverflow);
-      
-      // Reset dismissed state if overflow changes significantly
-      if (Math.abs(newOverflow - overflow) > 50) {
+
+      if (Math.abs(newOverflow - previous) > 50) {
         setIsDismissed(false);
       }
+
+      previousOverflow.current = newOverflow;
+      setOverflow(newOverflow);
     };
 
     // Check on mount and when content changes

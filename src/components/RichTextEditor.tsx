@@ -1,7 +1,7 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
-import { Bold, Italic, List, Link as LinkIcon } from 'lucide-react';
+import { useState, useRef } from 'react';
+import { Bold, Italic, List } from 'lucide-react';
 
 interface RichTextEditorProps {
   value: string;

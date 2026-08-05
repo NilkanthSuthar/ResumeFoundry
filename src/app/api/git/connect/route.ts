@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { errorMessage } from '@/lib/apiError';
 import simpleGit from 'simple-git';
 import fs from 'fs/promises';
 import path from 'path';
@@ -37,7 +38,7 @@ export async function POST(request: Request) {
           repoPath: WORKSPACE_PATH
         });
       }
-    } catch (error) {
+    } catch {
       // Not a repo, check if directory has files
       try {
         const files = await fs.readdir(repoPath);
@@ -60,8 +61,8 @@ export async function POST(request: Request) {
       // Try to clone the repository
       try {
         await git.clone(authUrl, repoPath, ['--branch', branch]);
-      } catch (cloneError: any) {
-        const errorMsg = cloneError.message || '';
+      } catch (cloneError: unknown) {
+        const errorMsg = errorMessage(cloneError);
         
         // Check if it's an empty repository
         if (errorMsg.includes('does not have any commits') || 
@@ -137,7 +138,7 @@ Managed by Resume Version Control application.
       // Push to remote
       try {
         await localGit.push('origin', branch, ['--set-upstream']);
-      } catch (pushError: any) {
+      } catch (pushError: unknown) {
         console.error('Push error:', pushError);
         // Try force push for new repos
         if (isNewRepo) {
@@ -154,18 +155,18 @@ Managed by Resume Version Control application.
         message: isNewRepo ? 'Successfully initialized new repository' : 'Successfully connected to repository',
         repoPath: WORKSPACE_PATH
       });
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error('Repository initialization error:', error);
       return NextResponse.json(
-        { error: `Failed to initialize repository: ${error.message}` },
+        { error: `Failed to initialize repository: ${errorMessage(error)}` },
         { status: 500 }
       );
     }
 
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Git connection error:', error);
     return NextResponse.json(
-      { error: `Connection failed: ${error.message}` },
+      { error: `Connection failed: ${errorMessage(error)}` },
       { status: 500 }
     );
   }

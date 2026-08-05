@@ -1,45 +1,28 @@
 import { NextResponse } from 'next/server';
-import simpleGit from 'simple-git';
-import fs from 'fs/promises';
-import path from 'path';
+import { resolve } from '@/lib/resumeStore';
+import { diffFile } from '@/lib/gitWorkspace';
+import { badRequest, errorResponse } from '@/lib/apiError';
 
-const WORKSPACE_PATH = process.env.WORKSPACE_PATH || './workspace/resumes';
+type Context = { params: Promise<{ id: string }> };
 
-export async function GET(
-  request: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export async function GET(request: Request, { params }: Context) {
   try {
     const { id } = await params;
     const { searchParams } = new URL(request.url);
-    const commit1 = searchParams.get('commit1');
-    const commit2 = searchParams.get('commit2');
 
-    if (!commit1 || !commit2) {
-      return NextResponse.json({ error: 'Both commit hashes required' }, { status: 400 });
+    // VersionHistory sends commit1/commit2; VisualDiffViewer sends from/to.
+    // Accepting both spellings means neither caller can be silently wrong —
+    // the from/to variant used to 400 on every request.
+    const from = searchParams.get('commit1') ?? searchParams.get('from');
+    const to = searchParams.get('commit2') ?? searchParams.get('to');
+
+    if (!from || !to) {
+      return badRequest('Two commit hashes are required (commit1/commit2 or from/to)');
     }
 
-    const resumesPath = path.join(WORKSPACE_PATH, 'resumes');
-    const metadataPath = path.join(resumesPath, '.metadata.json');
-
-    // Read metadata to find the resume
-    const metadataContent = await fs.readFile(metadataPath, 'utf-8');
-    const metadata = JSON.parse(metadataContent);
-    
-    const resumeInfo = metadata.resumes.find((r: any) => r.id === id);
-    
-    if (!resumeInfo) {
-      return NextResponse.json({ error: 'Resume not found' }, { status: 404 });
-    }
-
-    // Get diff
-    const git = simpleGit(WORKSPACE_PATH);
-    const diff = await git.diff([commit1, commit2, '--', `resumes/${resumeInfo.fileName}`]);
-
-    return NextResponse.json({ diff });
-  } catch (error: any) {
-    console.error('Error fetching diff:', error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    const { relPath } = await resolve(id);
+    return NextResponse.json({ diff: await diffFile(from, to, relPath) });
+  } catch (error) {
+    return errorResponse(error, 'Failed to load diff');
   }
 }
-

@@ -2,10 +2,9 @@
 
 interface SectionStatsProps {
   text: string;
-  label?: string;
 }
 
-export default function SectionStats({ text, label = 'Section' }: SectionStatsProps) {
+export default function SectionStats({ text }: SectionStatsProps) {
   const wordCount = text.trim() ? text.trim().split(/\s+/).length : 0;
   const charCount = text.length;
   

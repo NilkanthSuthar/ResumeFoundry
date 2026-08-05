@@ -41,8 +41,8 @@ export default function GitConnectionForm({ onConnect }: GitConnectionFormProps)
       });
 
       onConnect();
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Could not connect to the repository.');
     } finally {
       setLoading(false);
     }
@@ -79,7 +79,7 @@ export default function GitConnectionForm({ onConnect }: GitConnectionFormProps)
               required
             />
             <p className="text-xs text-gray-500 mt-1">
-              Your private repository URL (separate from this app's repo)
+              Your private repository URL (separate from this app&apos;s repo)
             </p>
           </div>
 
@@ -134,7 +134,7 @@ export default function GitConnectionForm({ onConnect }: GitConnectionFormProps)
           <button
             type="submit"
             disabled={loading}
-            className="w-full bg-gradient-to-r from-blue-600 to-purple-600 text-white py-3 px-6 rounded-lg font-semibold shadow-lg hover:shadow-xl transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+            className="btn-lift w-full bg-gradient-to-r from-blue-600 to-purple-600 text-white py-3 px-6 rounded-lg font-semibold shadow-lg hover:shadow-xl transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
           >
             {loading ? (
               <>

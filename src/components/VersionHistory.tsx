@@ -2,6 +2,9 @@
 
 import { useState, useEffect } from 'react';
 import VisualDiffViewer from './VisualDiffViewer';
+import ConfirmDialog from './ConfirmDialog';
+import ToastContainer from './ToastContainer';
+import { useToast } from '@/hooks/useToast';
 
 interface Commit {
   hash: string;
@@ -17,83 +20,94 @@ interface VersionHistoryProps {
 }
 
 export default function VersionHistory({ resumeId, onClose }: VersionHistoryProps) {
+  const { toasts, removeToast, success, error, info } = useToast();
   const [commits, setCommits] = useState<Commit[]>([]);
   const [loading, setLoading] = useState(true);
-  const [selectedCommit, setSelectedCommit] = useState<string | null>(null);
-  const [compareCommit, setCompareCommit] = useState<string | null>(null);
   const [diff, setDiff] = useState<string>('');
   const [showDiff, setShowDiff] = useState(false);
   const [showVisualDiff, setShowVisualDiff] = useState(false);
+  const [pendingRestore, setPendingRestore] = useState<string | null>(null);
 
   useEffect(() => {
-    loadHistory();
-  }, [resumeId]);
+    let cancelled = false;
 
-  const loadHistory = async () => {
-    try {
-      const res = await fetch(`/api/history/${resumeId}`);
-      const data = await res.json();
-      setCommits(data.commits || []);
-    } catch (error) {
-      console.error('Failed to load history:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
+    (async () => {
+      try {
+        const res = await fetch(`/api/history/${resumeId}`);
+        const data = await res.json();
+        if (cancelled) return;
+        if (!res.ok) throw new Error(data.error || 'Request failed');
+        setCommits(data.commits || []);
+      } catch (err) {
+        if (cancelled) return;
+        console.error('Failed to load history:', err);
+        error('Could not load the version history.');
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [resumeId, error]);
 
   const handleViewDiff = async (commit1: string, commit2: string) => {
     try {
       const res = await fetch(`/api/history/${resumeId}/diff?commit1=${commit1}&commit2=${commit2}`);
       const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Request failed');
       setDiff(data.diff);
       setShowDiff(true);
-    } catch (error) {
-      alert('Failed to load diff');
+    } catch (err) {
+      console.error('Failed to load diff:', err);
+      error('Could not load the changes between those versions.');
     }
   };
 
   const handleRestore = async (commit: string) => {
-    if (!confirm('Are you sure you want to restore to this version? Current changes will be overwritten.')) {
-      return;
-    }
-
+    setPendingRestore(null);
     try {
       const res = await fetch(`/api/history/${resumeId}/restore`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ commit }),
       });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Request failed');
 
-      if (res.ok) {
-        alert('Resume restored successfully! Please refresh the page.');
-        onClose();
-      } else {
-        alert('Failed to restore resume');
-      }
-    } catch (error) {
-      alert('Error restoring resume');
+      success(data.message || 'Restored.');
+      onClose();
+      // The editor holds the previous content in memory; a reload is the
+      // honest way to show what is now on disk.
+      window.location.reload();
+    } catch (err) {
+      console.error('Failed to restore:', err);
+      error('Could not restore that version.');
     }
   };
 
   const handleDownloadPDF = async (commit: string) => {
     try {
       const res = await fetch(`/api/history/${resumeId}/pdf?commit=${commit}`);
-      
-      if (res.ok) {
-        const blob = await res.blob();
-        const url = window.URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `resume-${commit.slice(0, 7)}.pdf`;
-        document.body.appendChild(a);
-        a.click();
-        window.URL.revokeObjectURL(url);
-        document.body.removeChild(a);
-      } else {
-        alert('PDF not found for this version');
+
+      if (!res.ok) {
+        info('No PDF was committed at that version.');
+        return;
       }
-    } catch (error) {
-      alert('Error downloading PDF');
+
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `resume-${commit.slice(0, 7)}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+    } catch (err) {
+      console.error('Failed to download PDF:', err);
+      error('Could not download that PDF.');
     }
   };
 
@@ -172,7 +186,7 @@ export default function VersionHistory({ resumeId, onClose }: VersionHistoryProp
                         </button>
                       )}
                       <button
-                        onClick={() => handleRestore(commit.hash)}
+                        onClick={() => setPendingRestore(commit.hash)}
                         className="px-3 py-1.5 text-sm bg-green-100 text-green-700 rounded-lg hover:bg-green-200 transition-all"
                       >
                         Restore
@@ -215,6 +229,18 @@ export default function VersionHistory({ resumeId, onClose }: VersionHistoryProp
           />
         )}
       </div>
+
+      <ConfirmDialog
+        isOpen={pendingRestore !== null}
+        title="Restore this version?"
+        message="The current content is replaced by this version. The change is committed, so nothing is lost — you can restore back again from history."
+        confirmText="Restore"
+        type="warning"
+        onConfirm={() => pendingRestore && handleRestore(pendingRestore)}
+        onCancel={() => setPendingRestore(null)}
+      />
+
+      <ToastContainer toasts={toasts} onDismiss={removeToast} />
     </div>
   );
 }

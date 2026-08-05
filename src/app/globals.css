@@ -37,17 +37,17 @@
   --font-resume: 'CMU Serif', 'Times New Roman', serif;
 }
 
+/*
+ * The app is light-only on purpose. Every surface, border, and text colour in
+ * the components is a hardcoded light-theme Tailwind class, so a dark override
+ * on <body> alone produced dark chrome behind unchanged white panels — worse
+ * than not supporting dark mode at all. Doing this properly means theming the
+ * components, not the body.
+ */
 :root {
+  color-scheme: light;
   --background: #f3f4f6; /* Light gray background for the app */
   --foreground: #111827; /* Dark gray text */
-}
-
-/* Dark mode overrides */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #1f2937;
-    --foreground: #f9fafb;
-  }
 }
 
 body {
@@ -123,17 +123,38 @@ input, textarea, button, select {
 }
 
 input:focus, textarea:focus {
-  transform: translateY(-1px);
   box-shadow: 0 4px 12px rgba(59, 130, 246, 0.15);
 }
 
-button:hover {
+/*
+ * Lift on hover is opt-in via .btn-lift.
+ *
+ * As a bare `button:hover` rule this also moved every icon-only control —
+ * modal close buttons, the trash icon on each row, toolbar toggles — which
+ * made dense UI twitch under the cursor and nudged targets out from under
+ * click. Applied deliberately, it reads as intent rather than noise.
+ */
+.btn-lift:hover {
   transform: translateY(-2px);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
 }
 
-button:active {
+.btn-lift:active {
   transform: translateY(0);
+}
+
+/* Respect a reduced-motion preference for the decorative entrance animations. */
+@media (prefers-reduced-motion: reduce) {
+  .animate-slide-in-left,
+  .animate-slide-in-right,
+  .animate-fade-in,
+  .animate-scale-in {
+    animation: none;
+  }
+
+  .btn-lift:hover {
+    transform: none;
+  }
 }
 
 /* Glass morphism effect */

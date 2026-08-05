@@ -1,0 +1,165 @@
+import { spawn } from 'child_process';
+import simpleGit, { SimpleGit } from 'simple-git';
+import { workspaceRoot } from './resumeStore';
+
+/**
+ * Git operations against the workspace repository — the separate repo holding
+ * the user's resumes, not this application's repo.
+ *
+ * Everything here is scoped to `workspaceRoot()`. An earlier /api/sync route
+ * ran simple-git against `process.cwd()` and committed the application source
+ * instead of the resume data; keeping the cwd in one place prevents a repeat.
+ */
+
+export interface CommitResult {
+  /** False when the working tree held nothing to commit. */
+  committed: boolean;
+  /** False when there is no remote, or the push failed. */
+  pushed: boolean;
+  /** Present when a push was attempted and failed. */
+  pushError?: string;
+}
+
+export function git(): SimpleGit {
+  return simpleGit(workspaceRoot());
+}
+
+export async function isRepo(): Promise<boolean> {
+  try {
+    return await git().checkIsRepo();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Stages the given workspace-relative paths and commits them.
+ *
+ * A push failure is reported, never thrown: a commit that did not reach the
+ * remote is still a commit, and the caller should tell the user that rather
+ * than treating the whole save as failed.
+ */
+export async function commit(
+  relPaths: string[],
+  message: string
+): Promise<CommitResult> {
+  const repo = git();
+  await repo.add(relPaths);
+
+  const status = await repo.status();
+  const staged = status.staged.length + status.created.length;
+  if (staged === 0) {
+    return { committed: false, pushed: false };
+  }
+
+  await repo.commit(message);
+
+  const remotes = await repo.getRemotes();
+  if (!remotes.some((remote) => remote.name === 'origin')) {
+    return { committed: true, pushed: false };
+  }
+
+  try {
+    const branch = await repo.branchLocal();
+    await repo.push('origin', branch.current);
+    return { committed: true, pushed: true };
+  } catch (error) {
+    const pushError = error instanceof Error ? error.message : String(error);
+    console.error('Push to origin failed:', pushError);
+    return { committed: true, pushed: false, pushError };
+  }
+}
+
+export interface CommitInfo {
+  hash: string;
+  message: string;
+  date: string;
+  author: string;
+  email: string;
+}
+
+export async function logForFile(
+  relPath: string,
+  maxCount = 50
+): Promise<CommitInfo[]> {
+  const log = await git().log({ file: relPath, maxCount });
+  return log.all.map((entry) => ({
+    hash: entry.hash,
+    message: entry.message,
+    date: entry.date,
+    author: entry.author_name,
+    email: entry.author_email,
+  }));
+}
+
+export async function diffFile(
+  fromRev: string,
+  toRev: string,
+  relPath: string
+): Promise<string> {
+  return git().diff([fromRev, toRev, '--', relPath]);
+}
+
+/** File contents at a revision, as text. */
+export async function showText(rev: string, relPath: string): Promise<string> {
+  return git().show([`${rev}:${relPath}`]);
+}
+
+/**
+ * File contents at a revision, as raw bytes.
+ *
+ * simple-git decodes process output as UTF-8, which silently mangles every
+ * non-text byte. Serving a PDF through it produced a file the size of the
+ * original that no reader would open. Spawning git directly and concatenating
+ * the stdout buffers is the only way to get the bytes back intact.
+ */
+export function showBinary(rev: string, relPath: string): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const child = spawn('git', ['show', `${rev}:${relPath}`], {
+      cwd: workspaceRoot(),
+    });
+
+    const stdout: Buffer[] = [];
+    let stderr = '';
+
+    child.stdout.on('data', (chunk: Buffer) => stdout.push(chunk));
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderr += chunk.toString();
+    });
+
+    child.on('error', reject);
+    child.on('close', (code) => {
+      if (code === 0) {
+        resolve(Buffer.concat(stdout));
+      } else {
+        reject(new Error(stderr.trim() || `git show exited with code ${code}`));
+      }
+    });
+  });
+}
+
+/**
+ * Restores paths from a past commit and commits the revert.
+ *
+ * `git checkout <rev> -- <path>` stages the old content without committing it,
+ * so the workspace is left dirty and the next unrelated save sweeps the revert
+ * into its own commit. Committing here keeps history linear and readable.
+ */
+export async function restore(
+  rev: string,
+  relPaths: string[],
+  message: string
+): Promise<CommitResult> {
+  const repo = git();
+
+  for (const relPath of relPaths) {
+    try {
+      await repo.checkout([rev, '--', relPath]);
+    } catch {
+      // The path may not exist in that commit — a resume predating its first
+      // PDF export, for instance. Restoring the rest is still correct.
+    }
+  }
+
+  return commit(relPaths, message);
+}

@@ -13,6 +13,14 @@ const eslintConfig = defineConfig([
     "build/**",
     "next-env.d.ts",
   ]),
+  {
+    // mcp-bridge.js is a standalone CommonJS Node process, not part of the
+    // Next bundle. require() is correct there.
+    files: ["mcp-bridge.js"],
+    rules: {
+      "@typescript-eslint/no-require-imports": "off",
+    },
+  },
 ]);
 
 export default eslintConfig;
