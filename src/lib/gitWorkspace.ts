@@ -1,4 +1,6 @@
 import { spawn } from 'child_process';
+import { access as fsAccess } from 'fs/promises';
+import path from 'path';
 import simpleGit, { SimpleGit } from 'simple-git';
 import { workspaceRoot } from './resumeStore';
 
@@ -39,12 +41,43 @@ export async function isRepo(): Promise<boolean> {
  * remote is still a commit, and the caller should tell the user that rather
  * than treating the whole save as failed.
  */
+/**
+ * Keeps the paths git can actually stage: those present on disk, plus those it
+ * already tracks (so a deletion still stages). `git add` fails the whole call
+ * with "pathspec did not match any files" on a single unknown path, which took
+ * down restore whenever a resume had no PDF committed yet.
+ */
+async function stageablePaths(relPaths: string[]): Promise<string[]> {
+  const repo = git();
+  const root = workspaceRoot();
+
+  const checks = await Promise.all(
+    relPaths.map(async (relPath) => {
+      try {
+        await fsAccess(path.join(root, relPath));
+        return relPath;
+      } catch {
+        const tracked = await repo.raw(['ls-files', '--', relPath]).catch(() => '');
+        return tracked.trim() ? relPath : null;
+      }
+    })
+  );
+
+  return checks.filter((relPath): relPath is string => relPath !== null);
+}
+
 export async function commit(
   relPaths: string[],
   message: string
 ): Promise<CommitResult> {
   const repo = git();
-  await repo.add(relPaths);
+  const paths = await stageablePaths(relPaths);
+
+  if (paths.length === 0) {
+    return { committed: false, pushed: false };
+  }
+
+  await repo.add(paths);
 
   const status = await repo.status();
   const staged = status.staged.length + status.created.length;
